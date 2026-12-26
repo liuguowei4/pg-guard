@@ -11,7 +11,8 @@
 
 <p align="center">
   PG Guard 是本地优先的 PostgreSQL 桌面客户端，无需云账号，不采集遥测数据。<br>
-  生产连接默认只读。<a href="#sql-护栏">SQL 护栏</a>标出高危语句，<a href="#draft-diff">Draft Diff</a> 让你在提交前核对新旧值和生成的 SQL。
+  生产连接默认只读。<a href="#sql-护栏">SQL 护栏</a>标出高危语句，<a href="#draft-diff">Draft Diff</a> 让你在提交前核对新旧值和生成的 SQL。<br>
+  观看 v0.2.0 实录，了解如何<a href="#浏览数据库结构">浏览表结构</a>和<a href="#字段补全">自动补全 SQL 字段</a>。
 </p>
 
 <p align="center">
@@ -105,6 +106,35 @@ VALUES (1, 'Notebook', 39.90, 86), (2, 'Travel mug', 89.00, 24);
 
 在 **Explorer** 里可以按 Schema、对象名或索引所属表过滤。点击表名或视图名查看数据。点击左侧箭头展开结构，不会读取业务行或替换当前结果。
 
+**查看订单和商品的关联。** 保留商品表的结果网格，展开 `public.orders`，点击 `amount` 查看字段类型和可空性。切到 **Indexes** 查看索引，再到 **Constraints** 输入 `foreign`，就能看到 `orders.product_id` 引用的是 `products.product_id`。
+
+![展开订单表，查看金额字段和索引，筛选出关联商品表的外键](docs/images/schema-explorer.gif)
+
+[查看字段详情静态图](docs/images/schema-explorer.jpg) · [在官网放大观看](https://liuguowei4.github.io/pg-guard/zh/?demo=schema#demos)
+
+<details>
+<summary>创建演示中的订单表</summary>
+
+先按[在本地体验](#在本地体验)的步骤创建商品表，再在同一个临时测试库中执行一次以下 SQL，刷新 **Explorer**。无需插入订单数据。
+
+```sql
+CREATE TABLE public.orders (
+  order_id integer PRIMARY KEY,
+  customer_name text NOT NULL,
+  status text NOT NULL CHECK (status IN ('pending', 'paid', 'shipped', 'delivered', 'cancelled', 'archived')),
+  amount numeric(12, 2) NOT NULL CHECK (amount >= 0),
+  note text,
+  product_id integer NOT NULL REFERENCES public.products(product_id),
+  quantity integer NOT NULL CHECK (quantity > 0),
+  ordered_at timestamp NOT NULL,
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX orders_status_time_idx ON public.orders (status, ordered_at DESC);
+CREATE INDEX orders_product_idx ON public.orders (product_id);
+```
+
+</details>
+
 - **Columns** 显示 PostgreSQL 字段类型，用钥匙标出主键列。点击字段可查看可空性、默认值、标识列、生成表达式和注释。复合主键按定义顺序显示。
 - **Indexes** 展示索引方法、唯一性和完整定义，包括表达式、包含列和部分索引的过滤条件。
 - **Constraints** 展示主键、外键引用目标、唯一约束和检查条件。失效索引和未验证的约束会单独标注。
@@ -142,7 +172,29 @@ SQLite 保存连接信息、分组、环境标签以及每个连接最近 100 �
 
 ### 字段补全
 
-输入 `SELECT * FROM public.products AS p WHERE `，再输入 `p.`，即可看到字段名、PostgreSQL 类型和主键标记。继续输入到 `p.un`，按 **Tab** 可补成 `p."unit_price"`。编辑器也会识别光标后方 `FROM` 和 `JOIN` 中的别名，方便回到 SELECT 列表补字段。单表查询中可以直接按 **Ctrl + Space** 查看字段候选。
+给 `public.products` 取别名 `p`，输入 `p.` 即可看到字段名、PostgreSQL 类型和主键标记。继续输入到 `p.un`，按 **Tab** 可补成 `p."unit_price"`。下面的演示中，外层查询输入 `c.` 时，只会提示 `catalog` 这个 CTE 输出的两个别名 `item` 和 `price`。
+
+![输入 p. 显示商品表的四个字段，按 Tab 补全 unit_price，再用 c. 查看 CTE 的两个输出别名](docs/images/column-completion.gif)
+
+[查看补全菜单静态图](docs/images/column-completion.jpg) · [在官网放大观看](https://liuguowei4.github.io/pg-guard/zh/?demo=completion#demos)
+
+<details>
+<summary>试用演示中的 SQL</summary>
+
+连接已创建[示例商品表](#在本地体验)的测试库，把这段 SQL 粘贴到编辑器。将筛选条件中的 `p."unit_price"` 换成 `p.`，或将最后一行的 `c."price"` 换成 `c.` 即可看到候选，无需执行查询。
+
+```sql
+WITH catalog AS (
+  SELECT p.product_name AS item, p.unit_price AS price
+  FROM public.products AS p
+  WHERE p."unit_price" >= 30
+)
+SELECT c."item", c."price" FROM catalog AS c;
+```
+
+</details>
+
+编辑器也会识别光标后方 `FROM` 和 `JOIN` 中的别名，方便回到 SELECT 列表补字段。单表查询中可以直接按 **Ctrl + Space** 查看字段候选。
 
 CTE 和派生表按查询的输出字段提供补全。在下面的示例里，把最外层的 `*` 换成 `d.`，就能看到 `id`、`amount` 和 `double_amount`。已改名的 `order_id` 和未选出的订单字段不会出现在候选中。
 

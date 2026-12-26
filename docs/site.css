@@ -42,7 +42,7 @@ a:hover, button:hover { color: var(--blue); }
   border-bottom: 1px solid #e3ebf5;
   backdrop-filter: blur(14px);
 }
-.bar, .foot, nav, .utilities, .actions, .links, .tabs, figcaption { display: flex; align-items: center; }
+.bar, .foot, nav, .utilities, .actions, .links, figcaption { display: flex; align-items: center; }
 .bar { min-height: calc(var(--bar) - 1px); justify-content: space-between; gap: 1.5rem; }
 .brand, .utilities a, .menu, .release, .button, .tabs button, .foot a, figcaption button,
 .switch span, .copy {
@@ -150,18 +150,20 @@ p { color: var(--body); line-height: 1.68; }
 
 .tour { background: var(--wash); border-block: 1px solid #e2ebf9; }
 .tour-layout, .install { display: grid; grid-template-columns: minmax(0, 34fr) minmax(0, 60fr); align-items: center; gap: 6%; padding-block: 5.6rem; }
-.tabs { display: none; margin: 1.8rem 0; gap: 1.5rem; border-bottom: 1px solid #d2dfee; }
-.ready .tabs { display: flex; }
+.tabs { display: none; margin: 1.6rem 0; gap: .5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ready .tabs { display: grid; }
 .tabs button {
-  color: var(--muted);
-  font-weight: 640;
-  padding: .75rem .18rem;
-  border-bottom: 3px solid transparent;
-  margin-bottom: -1px;
-  white-space: nowrap;
+  background: #ffffffbc;
+  border: 1px solid #d2dfee;
+  border-radius: 9px;
+  color: var(--body);
+  font-size: .94rem;
+  font-weight: 600;
+  min-height: 44px;
+  padding: .6rem .25rem;
 }
-.tabs button[aria-selected=true] { color: var(--blue); border-color: currentColor; }
-.tabs button:hover { color: var(--blue); }
+.tabs button:hover { color: var(--blue); border-color: #86acf4; }
+.tabs button[aria-selected=true] { background: #e7f0ff; color: var(--blue); border-color: currentColor; box-shadow: inset 0 0 0 .5px; }
 .tour-copy p, .instructions p { margin-block: .78rem; }
 .tour-copy strong { color: var(--ink); font-weight: 610; }
 code { font: .9em/1.6 "Cascadia Mono", Consolas, monospace; }
@@ -207,7 +209,9 @@ footer { border-top: 1px solid var(--line); }
   .feature { flex-direction: column; gap: .85rem; }
   .button { padding-inline: 1.08rem; }
   .tour-layout, .install { gap: 4%; grid-template-columns: minmax(0, 38fr) minmax(0, 58fr); }
-  .tabs { gap: 1.1rem; }
+}
+@media (min-width: 680px) and (max-width: 920px) {
+  .tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 920px) {
   :root { --bar: 66px; }
@@ -219,9 +223,9 @@ footer { border-top: 1px solid var(--line); }
   .button { font-size: .94rem; padding-inline: .9rem; min-height: 50px; gap: .5rem; }
   .intro { grid-template-columns: 56% 44%; }
   .tour-layout, .install { padding-block: 4rem; }
-  .tour-layout { grid-template-columns: 1fr; gap: 1.7rem; }
+  .tour-layout { grid-template-columns: minmax(0, 1fr); gap: 1.7rem; }
   .tour-copy { max-width: 44rem; }
-  .tabs { width: max-content; margin: 1rem 0 1.4rem; }
+  .tabs { margin: 1rem 0 1.4rem; }
 }
 @media (max-width: 800px) {
   .wrap { width: min(90%, 640px); }
@@ -268,12 +272,11 @@ footer { border-top: 1px solid var(--line); }
   figcaption { padding-inline: .5rem; gap: .18rem; }
   .symbol { width: 2.65rem; height: 2.65rem; }
   .symbol .icon { width: 1.5rem; height: 1.5rem; }
-  .tabs { gap: .85rem; }
-  .tabs button { font-size: .95rem; }
+  .tabs button { gap: .35rem; font-size: .9rem; }
   .ready nav { gap: .5rem; font-size: .88rem; }
 }
 @media (max-width: 365px) {
-  .language .icon { display: none; }
+  .language .icon, .tabs .icon { display: none; }
   .utilities { gap: .35rem; }
   .brand { font-size: 1.09rem; gap: .35rem; }
   .clock { font-size: .8rem; }

@@ -83,6 +83,8 @@
           <div class="tabs" role="tablist" aria-label="Choose a demo">
             <button type="button" role="tab" id="tab-guard" aria-controls="panel-guard" aria-selected="true" tabindex="0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#shield"/></svg>SQL guard</button>
             <button type="button" role="tab" id="tab-draft" aria-controls="panel-draft" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#diff"/></svg>Draft Diff</button>
+            <button type="button" role="tab" id="tab-schema" aria-controls="panel-schema" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#schema"/></svg>Schema</button>
+            <button type="button" role="tab" id="tab-completion" aria-controls="panel-completion" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#completion"/></svg>Autocomplete</button>
           </div>
           <div id="panel-guard" role="tabpanel" aria-labelledby="tab-guard" tabindex="0">
             <h3>Catch a missing WHERE</h3>
@@ -94,14 +96,26 @@
             <p>Stage the change from <code>39.90</code> to <code>34.90</code> in the table. Check the primary key and original price in the generated SQL. <strong>Confirm &amp; commit</strong> applies the change and refreshes the grid.</p>
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#draft-diff">Try the example</a>
           </div>
+          <div id="panel-schema" role="tabpanel" aria-labelledby="tab-schema" tabindex="0" hidden>
+            <h3>Explore the orders table</h3>
+            <p>Expand <code>public.orders</code> and click <code>amount</code> to check its type. Review the indexes, then filter <strong>Constraints</strong> by <code>foreign</code> to see how <code>product_id</code> links orders to products.</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#explore-a-schema">Explore a schema</a>
+          </div>
+          <div id="panel-completion" role="tabpanel" aria-labelledby="tab-completion" tabindex="0" hidden>
+            <h3>Complete a column name</h3>
+            <p>Type <code>p.</code> to see product columns and their types. Type <code>un</code> and press <strong>Tab</strong> to insert <code>p."unit_price"</code>. In the outer query, <code>c.</code> offers just the CTE’s two output names, <code>item</code> and <code>price</code>.</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#column-completion">Try column completion</a>
+          </div>
           <noscript>
-            <p>View recordings &nbsp; <a href="./images/sql-guard.gif">SQL guard</a> · <a href="./images/draft-diff.gif">Draft Diff</a></p>
+            <p>View recordings &nbsp; <a href="./images/sql-guard.gif">SQL guard</a> · <a href="./images/draft-diff.gif">Draft Diff</a> · <a href="./images/schema-explorer.gif">Schema</a> · <a href="./images/column-completion.gif">Autocomplete</a></p>
           </noscript>
         </div>
         <div class="media-slot">
           <figure class="screen">
             <img id="demo-guard" src="./images/sql-review.jpg" data-gif="./images/sql-guard.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL guard flags statement 2 because the UPDATE inside EXPLAIN has no WHERE clause.">
             <img id="demo-draft" src="./images/draft-diff.jpg" data-gif="./images/draft-diff.gif" data-duration="15" loading="lazy" width="1040" height="688" alt="Draft Diff compares 39.90 with 34.90 and previews the UPDATE for product 1." hidden>
+            <img id="demo-schema" src="./images/schema-explorer.jpg" data-gif="./images/schema-explorer.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="The public.orders inspector shows column types, indexes and the foreign key to products." hidden>
+            <img id="demo-completion" src="./images/column-completion.jpg" data-gif="./images/column-completion.gif" data-duration="12" loading="lazy" width="1040" height="688" alt="Column suggestions for products and the item and price aliases in the catalog CTE." hidden>
             <figcaption>
               <span class="clock"></span>
               <button type="button" class="switch">

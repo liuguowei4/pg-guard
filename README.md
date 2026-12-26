@@ -11,7 +11,8 @@
 
 <p align="center">
   PG Guard is a local-first PostgreSQL desktop client. No cloud account or telemetry.<br>
-  Prod starts read-only. <a href="#sql-guard">SQL guard</a> flags risky statements. <a href="#draft-diff">Draft Diff</a> previews edits and SQL before commit.
+  Prod starts read-only. <a href="#sql-guard">SQL guard</a> flags risky statements. <a href="#draft-diff">Draft Diff</a> previews edits and SQL before commit.<br>
+  Watch v0.2.0 in action with <a href="#explore-a-schema">schema inspection</a> and <a href="#column-completion">SQL column completion</a>.
 </p>
 
 <p align="center">
@@ -105,6 +106,35 @@ Use **Cancel** to request query cancellation. Open **History** to load a previou
 
 Filter **Explorer** by schema, object name or index parent. Click a table or view name to browse rows. Click the arrow beside it to inspect its structure without loading rows or replacing the current results.
 
+**Follow a foreign key.** With the products grid open, expand `public.orders` and click `amount` to see its type and nullability. Review **Indexes**, then filter **Constraints** by `foreign` to find the link from `orders.product_id` to `products.product_id`.
+
+![PG Guard expands the orders table, inspects the amount column and indexes, and filters constraints to reveal the products foreign key](docs/images/schema-explorer.gif)
+
+[View the column details as a still image](docs/images/schema-explorer.jpg) · [Watch on the website](https://liuguowei4.github.io/pg-guard/?demo=schema#demos)
+
+<details>
+<summary>Create the orders table from the recording</summary>
+
+After [creating the sample products table](#try-it-locally), run this once in the same disposable database and refresh **Explorer**. No order rows are required.
+
+```sql
+CREATE TABLE public.orders (
+  order_id integer PRIMARY KEY,
+  customer_name text NOT NULL,
+  status text NOT NULL CHECK (status IN ('pending', 'paid', 'shipped', 'delivered', 'cancelled', 'archived')),
+  amount numeric(12, 2) NOT NULL CHECK (amount >= 0),
+  note text,
+  product_id integer NOT NULL REFERENCES public.products(product_id),
+  quantity integer NOT NULL CHECK (quantity > 0),
+  ordered_at timestamp NOT NULL,
+  metadata jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX orders_status_time_idx ON public.orders (status, ordered_at DESC);
+CREATE INDEX orders_product_idx ON public.orders (product_id);
+```
+
+</details>
+
 - **Columns** shows PostgreSQL types and marks primary key columns with a key. Open a column to check nullability, defaults, identity or generated expressions and comments. The primary key summary preserves the declared column order.
 - **Indexes** shows the access method, uniqueness and complete index definition, including expressions, included columns and predicates.
 - **Constraints** shows primary keys, foreign key targets, unique and check constraints. Invalid indexes and unvalidated constraints are flagged.
@@ -142,7 +172,29 @@ The editor highlights PostgreSQL keywords, common functions and types. Suggestio
 
 ### Column completion
 
-Try `SELECT * FROM public.products AS p WHERE ` and type `p.` to see the columns, PostgreSQL types and primary key markers. Type `p.un` and press **Tab** to insert `p."unit_price"`. The editor also looks after the cursor for `FROM` and `JOIN`, so aliases work in the select list. In a single-table query, press **Ctrl + Space** to suggest columns without a qualifier.
+Give `public.products` the alias `p` and type `p.` to see its columns, PostgreSQL types and primary key markers. Narrow the list to `p.un` and press **Tab** to insert `p."unit_price"`. In the outer query below, `c.` offers only the two names the `catalog` CTE exposes, `item` and `price`.
+
+![Typing p. shows four product columns, Tab completes unit_price, and c. suggests the two output aliases of the catalog CTE](docs/images/column-completion.gif)
+
+[View the suggestions as a still image](docs/images/column-completion.jpg) · [Watch on the website](https://liuguowei4.github.io/pg-guard/?demo=completion#demos)
+
+<details>
+<summary>Try the SQL from the recording</summary>
+
+Paste this into the editor with the [sample products table](#try-it-locally) available. Replace `p."unit_price"` in the filter with `p.`, or replace `c."price"` in the last line with `c.`. No need to run the query.
+
+```sql
+WITH catalog AS (
+  SELECT p.product_name AS item, p.unit_price AS price
+  FROM public.products AS p
+  WHERE p."unit_price" >= 30
+)
+SELECT c."item", c."price" FROM catalog AS c;
+```
+
+</details>
+
+The editor also looks after the cursor for `FROM` and `JOIN`, so aliases work in the select list. In a single-table query, press **Ctrl + Space** to suggest columns without a qualifier.
 
 CTEs and derived tables expose their output columns. In this example, replace the outer `*` with `d.` to see `id`, `amount` and `double_amount`. The original `order_id` and other fields from `orders` stay out of the list.
 

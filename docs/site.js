@@ -5,10 +5,11 @@
   const nav = document.querySelector('#navigation');
   const language = document.querySelector('.language');
   const tabs = [...document.querySelectorAll('[role=tab]')];
+  const demos = tabs.map(tab => tab.id.slice('tab-'.length));
   const screen = document.querySelector('.screen');
   const slot = document.querySelector('.media-slot');
   const dialog = document.querySelector('dialog');
-  const images = [...screen.querySelectorAll('img')];
+  const images = demos.map(name => document.getElementById('demo-' + name));
   const stills = images.map(image => image.src);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let active = 0;
@@ -38,7 +39,7 @@
   // Keep the selected demo and section when switching languages.
   function syncLanguage() {
     const target = new URL(language.href);
-    target.search = active === 1 ? '?demo=draft' : '';
+    target.search = active === 0 ? '' : '?demo=' + demos[active];
     target.hash = location.hash;
     language.href = target.href;
   }
@@ -55,7 +56,7 @@
       : (zh ? '静态截图' : 'Screenshot');
   }
 
-  function select(index) {
+  function select(index, updateUrl = true) {
     active = index;
     tabs.forEach((tab, i) => {
       tab.tabIndex = i === index ? 0 : -1;
@@ -65,6 +66,13 @@
       if (i !== index && images[i].src !== stills[i]) images[i].src = stills[i];
     });
     showMedia();
+    if (updateUrl && location.protocol !== 'file:') {
+      const url = new URL(location.href);
+      if (active === 0) url.searchParams.delete('demo');
+      else url.searchParams.set('demo', demos[active]);
+      url.hash = 'demos';
+      history.replaceState(history.state, '', url);
+    }
     syncLanguage();
   }
 
@@ -72,13 +80,23 @@
     tab.addEventListener('click', () => select(index));
     tab.addEventListener('keydown', event => {
       const keys = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
+      const columns = tabs.filter(item => item.offsetTop === tabs[0].offsetTop).length;
+      if (columns < tabs.length) {
+        keys.ArrowDown = (index + columns) % tabs.length;
+        keys.ArrowUp = (index + tabs.length - columns) % tabs.length;
+      }
       if (!(event.key in keys)) return;
       event.preventDefault();
       select(keys[event.key]);
       tabs[active].focus();
     });
   });
-  select(new URLSearchParams(location.search).get('demo') === 'draft' ? 1 : 0);
+  function selectFromUrl() {
+    const name = new URLSearchParams(location.search).get('demo');
+    select(Math.max(0, demos.indexOf(name)), false);
+  }
+  selectFromUrl();
+  window.addEventListener('popstate', selectFromUrl);
 
   // Load the real recordings when visible. Static screenshots stay available for close reading.
   if ('IntersectionObserver' in window) {
