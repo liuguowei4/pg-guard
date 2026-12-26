@@ -1,29 +1,69 @@
 # PG Guard
 
-[简体中文](README.zh-CN.md) · MIT · v0.1
+[![Windows regression tests](https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml/badge.svg?branch=main)](https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml) · [简体中文](README.zh-CN.md) · [MIT license](LICENSE)
 
-A local-first PostgreSQL desktop client with **production guardrails** and **SQL Diff previews**. No cloud account, telemetry or background database connections on startup. The workbench uses a native Tauri window, a small React UI and PostgreSQL's own text representations.
+A local-first PostgreSQL desktop client. **SQL guard** flags risky statements before a batch runs. **Draft Diff** shows the old values, new values and generated SQL before you commit grid edits. Production connections start read-only. No cloud account or telemetry.
 
-## First query
+**[Download for Windows x64 (ZIP)](https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip)** · [SHA256 checksum](https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip.sha256) · [v0.1.0 pre-release notes](https://github.com/liuguowei4/pg-guard/releases/tag/v0.1.0)
 
-Without a server, edit the sample on the welcome screen and click **Check SQL**. The same Rust parser used by the workbench checks it offline. This check never submits SQL or saves it in history.
+Verify the ZIP against the checksum, extract it and open `pg-guard.exe`. This unsigned preview requires the Microsoft Edge WebView2 Runtime.
 
-1. Choose **New connection**. Enter the host, database and user. Optionally enter a group and password. Use **Test** before saving. Enable **Require TLS** for remote connections. It requires a trusted certificate for the specified host.
-2. Select a connection and run the initial query with **Ctrl/Cmd + Enter**. Select text first to run only that SQL. Open **History** to reload a query without executing it. Use **Cancel** to request PostgreSQL cancellation.
-3. Filter the explorer by schema, name or index parent. Open a table or view to browse its rows. Open an index to see its definition. Copy the loaded rows as CSV or JSON.
-4. Double-click a writable cell, edit its text or select SQL NULL, then choose **Stage change**. **Review SQL** shows the original and proposed values and the generated UPDATE statements. Only **Confirm & commit** writes changes. Discard drafts to switch connections or queries without writing.
+## SQL guard
 
-For a quick trial, run the following **in a disposable local database**, refresh the explorer and open `public.pg_guard_demo`.
+Suppose you want to change the price of **one product**. The filter `product_id = 1` applies only to the first `SELECT`. PG Guard flags **statement 2** because the `UPDATE` inside `EXPLAIN` has no `WHERE` and targets every product. The dialog shows the connection, the warning and the full batch before anything runs.
+
+![PG Guard on Windows flags only statement 2 in a Local batch because UPDATE has no WHERE clause](docs/images/sql-review.jpg)
+
+**Try it without a database.** Paste the example into the welcome screen and click **Check SQL**. The offline check uses the workbench parser and saves nothing to History.
 
 ```sql
-CREATE TABLE public.pg_guard_demo (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  label text NOT NULL,
-  details jsonb
-);
-INSERT INTO public.pg_guard_demo (label, details)
-VALUES ('First draft', '{"reviewed":false}'), ('Second draft', NULL);
+SELECT product_id, product_name, unit_price
+FROM public.products
+WHERE product_id = 1;
+
+EXPLAIN UPDATE public.products
+SET unit_price = 34.90;
 ```
+
+Plain `EXPLAIN` requests a plan. PG Guard still inspects the nested write. Leave out `ANALYZE`, which would execute the update. On a guarded Local connection, choose **Cancel** in the review dialog to stop the batch.
+
+## Draft Diff
+
+Open `public.products` from **Explorer**. Double-click `unit_price` for product 1, change `39.90` to `34.90` and choose **Stage change**. The highlighted cell is a local draft. Choose **Review SQL (1)** to see what would be written.
+
+![Draft Diff shows the price change from 39.90 to 34.90 and an UPDATE checking product ID 1 and the original price](docs/images/draft-diff.jpg)
+
+The generated `UPDATE` checks both the primary key and the original price. If someone else has changed that price, the update no longer matches. If any update affects zero rows or more than one row, PG Guard rolls back the entire batch.
+
+- **Back to drafts** keeps the edit. Choose **Discard all** to abandon it without writing to PostgreSQL or History.
+- **Confirm & commit** applies all staged edits in one transaction. Edits to multiple cells in the same row share one `UPDATE`.
+
+<details>
+<summary>See the staged cell in the Windows workbench</summary>
+
+![Explorer with public.products open and a single highlighted price awaiting Review SQL](docs/images/staged-edit.jpg)
+
+</details>
+
+## Try it locally
+
+1. Choose **New connection** and enter the host, database and user. Use **Test** before saving. For a remote connection, enable **Require TLS** and use a certificate trusted for that host.
+2. Choose a **Local** connection to an empty, disposable database. Run the following setup once with **Ctrl/Cmd + Enter**. It creates a table and inserts two sample rows.
+3. Refresh **Explorer** and open **public → Tables → products**. Follow the [Draft Diff example](#draft-diff) above. Grids returned by a hand-written query are read-only.
+
+```sql
+CREATE TABLE public.products (
+  product_id integer PRIMARY KEY,
+  product_name text NOT NULL,
+  unit_price numeric(10, 2) NOT NULL,
+  stock integer NOT NULL
+);
+
+INSERT INTO public.products (product_id, product_name, unit_price, stock)
+VALUES (1, 'Notebook', 39.90, 86), (2, 'Travel mug', 89.00, 24);
+```
+
+Filter Explorer by schema, object name or index parent. Open a view to browse its rows or an index to read its definition. Use **Cancel** to request query cancellation. Open **History** to load a previous batch without running it.
 
 ## Production behavior
 
@@ -48,7 +88,7 @@ SQL history is **plain text** and may include old and new cell values. Statement
 
 Connection passwords go to Windows Credential Manager with [local-machine persistence](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw), macOS Keychain or Linux Secret Service. There is no plaintext fallback. Changing host, port, database, user or TLS requires clearing or replacing a saved password. PG Guard does not export credentials to the renderer. OS-level backups and sync settings are managed by the operating system.
 
-### SQL editor
+## SQL editor
 
 **Ctrl/Cmd + Enter** follows the toolbar. With no selection, **Run SQL** submits the whole editor. With a selection, **Run selection** submits only the highlighted text, even if it is part of a statement. A whitespace-only selection does nothing. Guard checks, confirmation, statement numbers and history all refer to the submitted SQL. Check the selection carefully, especially the WHERE clause.
 

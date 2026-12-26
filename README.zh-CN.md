@@ -1,29 +1,69 @@
 # PG Guard
 
-[English](README.md) · MIT · v0.1
+[![Windows 回归测试](https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml/badge.svg?branch=main)](https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml) · [English](README.md) · [MIT 许可证](LICENSE)
 
-本地优先的轻量 PostgreSQL 桌面客户端。**生产护栏**帮助避免误操作，表格修改先看 **SQL Diff** 再提交。无需云账号，启动时不自动连接数据库，应用不采集遥测数据。桌面界面使用 Tauri 和 React，结果保留 PostgreSQL 原生文本格式。
+本地优先的 PostgreSQL 桌面客户端。**SQL 护栏**在执行前标出高危语句，**Draft Diff** 让你先核对表格修改前后的值和生成的 SQL，再决定是否提交。生产连接默认只读，无需云账号，不采集遥测数据。
 
-## 第一次使用
+**[下载 Windows x64 压缩包](https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip)** · [SHA256 校验文件](https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip.sha256) · [v0.1.0 预发布说明](https://github.com/liuguowei4/pg-guard/releases/tag/v0.1.0)
 
-没有可用的数据库时，可以直接在欢迎页修改示例并点击 **Check SQL**。离线检查与工作台使用同一个 Rust 解析器，不会执行 SQL，也不会写入历史。
+核对压缩包的 SHA256 后，解压并运行 `pg-guard.exe`。此预览版尚未进行代码签名，运行需要 Microsoft Edge WebView2 Runtime。
 
-1. 选择 **New connection**，填写主机、数据库和用户名，按需设置分组与密码。可先点 **Test** 测试，再保存。远程数据库建议开启 **Require TLS**，证书需受系统信任并匹配主机名。
-2. 选择连接，按 **Ctrl/Cmd + Enter** 执行 SQL。若已选中文字，则只执行选中部分。打开 **History** 可将已有语句载入编辑器，不会自动执行。**Cancel** 会向 PostgreSQL 请求取消正在运行的查询。
-3. 在左侧按 Schema、对象名或索引所属表快速过滤。点击表或视图浏览数据，点击索引查看定义。结果可复制为 CSV 或 JSON。
-4. 双击可写单元格，修改文本或选择 SQL NULL，点击 **Stage change** 暂存。**Review SQL** 会显示新旧值和生成的 UPDATE。只有点击 **Confirm & commit** 才会提交。也可丢弃草稿后再切换连接或运行其他查询。
+## SQL 护栏
 
-想体验完整流程，可以在**可丢弃的本地测试库**中执行以下 SQL，刷新对象树，打开 `public.pg_guard_demo`。
+假设你只想改 **1 号商品** 的价格。`WHERE product_id = 1` 只对第一条 `SELECT` 生效。第二条 `EXPLAIN` 里的 `UPDATE` 没有 `WHERE`，更新范围涵盖所有商品。PG Guard 在整批 SQL 执行前只标出**第 2 条**，同时显示目标连接、警告原因和完整 SQL。
+
+![Windows 版 PG Guard 在 Local 连接上提示第 2 条 UPDATE 缺少 WHERE 条件](docs/images/sql-review.jpg)
+
+**没有数据库也能试。** 把下面的示例粘贴到欢迎页，点击 **Check SQL**。离线检查与工作台使用同一套解析器，不会执行 SQL，也不会写入 History。
 
 ```sql
-CREATE TABLE public.pg_guard_demo (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  label text NOT NULL,
-  details jsonb
-);
-INSERT INTO public.pg_guard_demo (label, details)
-VALUES ('First draft', '{"reviewed":false}'), ('Second draft', NULL);
+SELECT product_id, product_name, unit_price
+FROM public.products
+WHERE product_id = 1;
+
+EXPLAIN UPDATE public.products
+SET unit_price = 34.90;
 ```
+
+普通的 `EXPLAIN` 只请求执行计划，护栏仍会检查其中的写入语句。请勿加上 `ANALYZE`，否则 PostgreSQL 会实际执行更新。在开启护栏的 Local 连接中体验时，点击弹窗里的 **Cancel** 即可取消整批操作。
+
+## Draft Diff
+
+从 **Explorer** 打开 `public.products`。双击 1 号商品的 `unit_price`，将 `39.90` 改成 `34.90`，点击 **Stage change**。此时高亮的单元格只在本地暂存。点击 **Review SQL (1)**，即可核对新旧价格和将要执行的 SQL。
+
+![Draft Diff 显示单价从 39.90 改为 34.90，生成的 UPDATE 同时检查商品主键 1 和原价](docs/images/draft-diff.jpg)
+
+生成的 `UPDATE` 会同时核对主键和原价。若其他人已改过价格，这条更新就无法匹配。只要任意一条更新影响的行数不等于 1，整批修改就会回滚。
+
+- **Back to drafts** 会保留暂存内容。再点 **Discard all** 即可放弃修改，不写入 PostgreSQL，也不新增历史记录。
+- **Confirm & commit** 会在一个事务中提交所有暂存修改。同一行的多个单元格修改会合并为一条 `UPDATE`。
+
+<details>
+<summary>查看 Windows 工作台中的暂存单元格</summary>
+
+![Explorer 中已打开 public.products，改价单元格高亮，等待点击 Review SQL](docs/images/staged-edit.jpg)
+
+</details>
+
+## 在本地体验
+
+1. 点击 **New connection**，填写主机、数据库和用户名，保存前可点 **Test** 测试。连接远程数据库时，建议开启 **Require TLS**，并使用受系统信任且匹配主机名的证书。
+2. 选择指向空白、可丢弃测试库的 **Local** 连接，按 **Ctrl/Cmd + Enter** 执行一次下面的建表和插入语句，准备两件示例商品。
+3. 刷新 **Explorer**，从 **public → Tables → products** 打开基表，按上面的 [Draft Diff 示例](#draft-diff) 试改价格。手写查询返回的结果网格只读。
+
+```sql
+CREATE TABLE public.products (
+  product_id integer PRIMARY KEY,
+  product_name text NOT NULL,
+  unit_price numeric(10, 2) NOT NULL,
+  stock integer NOT NULL
+);
+
+INSERT INTO public.products (product_id, product_name, unit_price, stock)
+VALUES (1, 'Notebook', 39.90, 86), (2, 'Travel mug', 89.00, 24);
+```
+
+可按 Schema、对象名或索引所属表过滤 Explorer。点击视图查看数据，点击索引查看定义。查询运行时可按 **Cancel** 请求取消。点击 **History** 中的记录只会将 SQL 载入编辑器。
 
 ## 生产护栏
 
@@ -48,7 +88,7 @@ SQLite 保存连接信息、分组、环境标签以及每个连接最近 100 �
 
 连接密码保存在 Windows 凭据管理器（[仅本机持久化](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw)）、macOS 钥匙串或 Linux Secret Service 中。凭据库不可用时不会回退到明文。变更主机、端口、数据库、用户名或 TLS 设置时，必须重新输入或清除旧密码。已保存的密码不会返回前端。系统级备份和同步由操作系统管理。
 
-### SQL 编辑器
+## SQL 编辑器
 
 **Ctrl/Cmd + Enter** 与工具栏按钮的执行范围一致。没有选区时，**Run SQL** 运行全文。选中文字后，**Run selection** 只提交选中的原文，即使选区只包含一条语句的一部分。只选中空白时不会执行。护栏检测、二次确认、语句编号和历史记录都以实际提交的 SQL 为准。执行前请核对选区，尤其留意 WHERE 条件是否完整。
 
