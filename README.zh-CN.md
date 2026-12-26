@@ -1,0 +1,106 @@
+# PG Guard
+
+[English](README.md) · MIT · v0.1
+
+本地优先的轻量 PostgreSQL 桌面客户端。**生产护栏**帮助避免误操作，表格修改先看 **SQL Diff** 再提交。无需云账号，启动时不自动连接数据库，应用不采集遥测数据。桌面界面使用 Tauri 和 React，结果保留 PostgreSQL 原生文本格式。
+
+## 第一次使用
+
+没有可用的数据库时，可以直接在欢迎页修改示例并点击 **Check SQL**。离线检查与工作台使用同一个 Rust 解析器，不会执行 SQL，也不会写入历史。
+
+1. 选择 **New connection**，填写主机、数据库和用户名，按需设置分组与密码。可先点 **Test** 测试，再保存。远程数据库建议开启 **Require TLS**，证书需受系统信任并匹配主机名。
+2. 选择连接，按 **Ctrl/Cmd + Enter** 执行 SQL。若已选中文字，则只执行选中部分。打开 **History** 可将已有语句载入编辑器，不会自动执行。**Cancel** 会向 PostgreSQL 请求取消正在运行的查询。
+3. 在左侧按 Schema、对象名或索引所属表快速过滤。点击表或视图浏览数据，点击索引查看定义。结果可复制为 CSV 或 JSON。
+4. 双击可写单元格，修改文本或选择 SQL NULL，点击 **Stage change** 暂存。**Review SQL** 会显示新旧值和生成的 UPDATE。只有点击 **Confirm & commit** 才会提交。也可丢弃草稿后再切换连接或运行其他查询。
+
+想体验完整流程，可以在**可丢弃的本地测试库**中执行以下 SQL，刷新对象树，打开 `public.pg_guard_demo`。
+
+```sql
+CREATE TABLE public.pg_guard_demo (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  label text NOT NULL,
+  details jsonb
+);
+INSERT INTO public.pg_guard_demo (label, details)
+VALUES ('First draft', '{"reviewed":false}'), ('Second draft', NULL);
+```
+
+## 生产护栏
+
+| 环境 | SQL 护栏 | 只读模式 | 打开连接时的历史记录 |
+| --- | --- | --- | --- |
+| Local | 默认开启 | 可选 | 开启 |
+| Staging | 默认开启 | 可选 | 开启 |
+| Prod | 强制开启 | 默认开启 | 关闭 |
+
+- 新建 Prod 连接、修改生产连接目标或从其他环境切到 Prod 时，后端强制开启只读。保存后可再次编辑连接，取消 **Read-only** 以允许写入。只读模式只允许一条可识别的读取语句，先经 PostgreSQL 预检查，再在[只读事务](https://www.postgresql.org/docs/current/sql-set-transaction.html)中执行。
+- 解析器逐条检查 SQL，包括 CTE 中的写入。启用护栏后，无 WHERE 的 UPDATE 和 DELETE、明显恒真的条件、DROP、TRUNCATE、ALTER TABLE 和无法解析的 SQL 都会要求复核。确认仅适用于当前连接和本次操作，五分钟内有效，只能使用一次，无法覆盖只读限制。
+- **手写 SQL 可以直接修改数据。** SQL Diff 面向表格编辑。带过滤条件的手写 UPDATE 等语句可能直接执行。动态 SQL、自定义函数、扩展、触发器和复杂条件的影响无法完全静态判断。生产环境请同时采用最小权限账号并维护备份。
+- 任意 SQL 的结果、视图、无可用主键的表在网格中只读。支持编辑带单列或复合主键且没有继承子表的普通基表。主键、生成列、标识列及无写权限的列不可编辑。提交时重新检查主键、写权限和被修改单元格的原值。UPDATE 使用参数绑定，每条必须恰好影响一行，冲突时整批回滚。提交期间断线或取消结果未知时，应先核对数据库状态再重试。
+
+## 本地数据
+
+SQLite 保存连接信息、分组、环境标签以及每个连接最近 100 条历史记录。Windows 路径为 `%LOCALAPPDATA%\dev.pgguard.desktop\pg-guard.sqlite3`，其他系统使用对应的本地应用数据目录。
+
+**History** 中的会话开关同时控制 **SQL editor** 和 **Draft Diff**。草稿经确认并执行后，整笔事务保存为一条记录，包含预览时的 SQL、耗时和成功或失败状态。预览、放弃草稿、取消查询和未通过校验的确认都不会新增记录。升级前的历史统一标为 **SQL editor**。点击记录只会将 SQL 载入编辑器，若再次执行则遵循手写 SQL 的规则。
+
+**SQL 历史为明文**，可能包含单元格的新旧值。应用会跳过超过 64 KiB 或含有常见密钥标记的 SQL，但无法识别所有敏感内容。可在 **History** 中关闭本次会话的记录或清空历史。更改连接目标、切换环境或删除连接会清除相关历史。未提交的草稿仅保存在内存中，关闭窗口后丢弃。
+
+连接密码保存在 Windows 凭据管理器（[仅本机持久化](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw)）、macOS 钥匙串或 Linux Secret Service 中。凭据库不可用时不会回退到明文。变更主机、端口、数据库、用户名或 TLS 设置时，必须重新输入或清除旧密码。已保存的密码不会返回前端。系统级备份和同步由操作系统管理。
+
+### SQL 编辑器
+
+**Ctrl/Cmd + Enter** 与工具栏按钮的执行范围一致。没有选区时，**Run SQL** 运行全文。选中文字后，**Run selection** 只提交选中的原文，即使选区只包含一条语句的一部分。只选中空白时不会执行。护栏检测、二次确认、语句编号和历史记录都以实际提交的 SQL 为准。执行前请核对选区，尤其留意 WHERE 条件是否完整。
+
+编辑器会高亮 PostgreSQL 关键字、常用函数和类型。补全复用当前连接在 Explorer 中加载的 Schema、表和视图，不额外发起网络请求。数据库结构变化后可刷新 Explorer。输入时会自动提示，也可以按 **Ctrl + Space** 唤出候选。用 **↑/↓** 选择，按 **Tab** 或点击插入，按 **Esc** 关闭。仅在主动唤出列表或用方向键选择后，按回车才会接受补全。
+
+### 一次执行多条 SQL
+
+每批 SQL 通过一次请求发送给 PostgreSQL。**Results** 按顺序列出每条已完成语句的影响行数或返回行数，默认打开最后一条。点击列表或用上下方向键切换，即可查看各自的结果表或执行计划。CSV 和 JSON 仅复制当前结果中已加载的原始数据，保留 NULL，排除未提交的草稿。开启历史记录后，符合保存条件的整批 SQL 只新增一条 **SQL editor** 记录。
+
+如果某条语句出错，**Results** 会默认选中标有 **Failed** 的条目，展示 SQL 原文和 PostgreSQL 错误。点击前面的条目仍可查看已完成的结果。影响行数反映出错前的执行情况，相关修改可能已经回滚。
+
+未执行的语句会按原顺序列出并标为 **Skipped**。点击条目可查看 SQL 原文，以及哪条语句出错导致它被跳过。若整批 SQL 在解析阶段就出错，出错位置之前的语句也可能被跳过。无法可靠定位失败语句时，PG Guard 会显示整批错误，仅保留已确认的执行结果。
+
+每次运行使用独立会话，显式事务需要在同一批 SQL 中完成。临时表、会话设置和未结束的事务不能跨批次复用。
+
+每组结果最多显示 5,000 行，整批结果共用约 8 MiB 的显示额度。超出显示上限的查询仍可能继续运行，可使用 LIMIT 限制查询量。
+
+## 开发
+
+准备 Node.js 22.12+、当前稳定版 Rust（文件锁需要 1.89+）以及 [Tauri v2 开发环境](https://v2.tauri.app/start/prerequisites/)。Windows 需安装 MSVC、C++ 桌面开发工作负载、Windows SDK 和 WebView2。Linux 另需 Secret Service、D-Bus 和 OpenSSL 开发库。表格编辑面向 PostgreSQL 12 及以上版本。当前以 Windows x64 为主要验证平台。
+
+```sh
+npm ci
+npm run tauri dev
+```
+
+`npm run tauri build -- --no-bundle` 生成独立可执行文件，`npm run tauri build` 生成平台安装包。单独运行 `npm run dev` 只能预览前端，无法访问数据库。
+
+### 验证
+
+```sh
+npm test
+npm run build
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --locked
+```
+
+前端测试覆盖 Results 逐项切换、选中执行、补全和护栏二次确认。Windows 上可将 PostgreSQL 的 `initdb.exe` 和 `pg_ctl.exe` 加入 PATH，或用 `-PgBin` 指定所在目录，然后运行集成测试。
+
+```powershell
+.\scripts\test-postgres.ps1
+```
+
+脚本会在本机随机端口启动独立的临时集群，运行测试后清理。测试使用临时系统凭据和内存历史库，覆盖八条 SQL 全部成功、每个位置分别失败、保留已完成结果、逐条跳过、权限错误以及每批只新增一条历史。
+
+若已有 127.0.0.1 上**独立且可以丢弃**的测试集群，使用 postgres 数据库和 postgres 用户，设置 `PG_GUARD_TEST_PORT` 及可选的 `PG_GUARD_TEST_PASSWORD` 后执行 `cargo test --workspace --locked -- --ignored`。可通过 `PG_GUARD_TEST_DATABASE` 单独指定桌面 IPC 测试所用的数据库。不要使用生产凭据或共享数据库。
+
+### 目录职责
+
+- `src-tauri/` 负责窗口启动、打开 SQLite、注册 IPC 和管理查询取消状态。
+- `crates/pg-core/src/` 分为连接配置与历史（`storage`）、系统凭据（`vault`）、PostgreSQL 会话与系统目录（`postgres`）、语法树检查（`guard`）、确认策略（`policy`）、SQL 生成与事务（`diff`）。
+- `src/api/` 封装带类型的 IPC 调用，`src/features/` 按连接、对象树、工作台和虚拟网格拆分。后续可在会话创建处加入 SSH 隧道，在网格内接入 JSONB 树编辑器，通过独立系统目录查询扩展锁链监控。
+
+采用 [MIT 许可证](LICENSE)。

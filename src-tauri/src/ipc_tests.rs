@@ -1,0 +1,444 @@
+use super::*;
+use serde_json::{json, Value};
+use tauri::{
+    ipc::CallbackFn,
+    test::{get_ipc_response, mock_builder, mock_context, noop_assets, INVOKE_KEY},
+    webview::InvokeRequest,
+    WebviewWindowBuilder,
+};
+
+fn window() -> impl Fn(&str, Value) -> Result<Value, Value> {
+    let store = pg_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+    let app = register(mock_builder())
+        .manage(Desktop::new(store))
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    let view = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    move |cmd, args| {
+        let _app = &app;
+        get_ipc_response(
+            &view,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "http://tauri.localhost".parse().unwrap(),
+                body: args.into(),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|response| response.deserialize().unwrap())
+    }
+}
+
+fn local() -> Value {
+    json!({"id":"","name":"Test","group":"Examples","host":"127.0.0.1","port":5432,
+        "user":"postgres","database":"postgres","environment":"Local","guard":true,
+        "readOnly":false,"tls":false,"hasPassword":false})
+}
+
+#[test]
+fn saved_policy_blocks_writes_before_network_access() {
+    let invoke = window();
+    let mut profile = local();
+    profile["environment"] = json!("Prod");
+    profile["guard"] = json!(false);
+    let mut saved = invoke("save_profile", json!({"profile":profile,"password":null})).unwrap();
+    assert_eq!(saved["readOnly"], true);
+    assert_eq!(saved["guard"], true);
+    let request = json!({"id":saved["id"],"sql":"DELETE FROM t","record":true});
+    let error = invoke("run_query", request.clone()).unwrap_err();
+    assert!(error.as_str().unwrap().contains("Read-only"));
+    saved["readOnly"] = json!(false);
+    invoke("save_profile", json!({"profile":saved})).unwrap();
+    let warning = invoke("run_query", request).unwrap();
+    assert_eq!(warning["status"], "warning");
+    assert_eq!(warning["warnings"][0]["code"], "DELETE_WITHOUT_WHERE");
+    assert!(warning["token"].is_string());
+    assert_eq!(
+        invoke("query_history", json!({"id":saved["id"]})).unwrap(),
+        json!([])
+    );
+}
+
+#[test]
+fn draft_previews_and_invalid_confirmations_leave_history_empty() {
+    let invoke = window();
+    let saved = invoke("save_profile", json!({"profile":local()})).unwrap();
+    let id = &saved["id"];
+    let preview = |value: &str| {
+        invoke(
+            "preview_diff",
+            json!({"id":id, "table":{"schema":"public","name":"orders"}, "primaryKey":["id"],
+                "edits":[{"column":"status","original":{"id":"1","status":"pending"},"value":value}]}),
+        ).unwrap()
+    };
+    // Back to drafts and discard never send an apply command. A new review
+    // supersedes the old one, even if a stale confirmation is submitted.
+    let abandoned = preview("paid");
+    assert_eq!(
+        invoke("query_history", json!({"id":id})).unwrap(),
+        json!([])
+    );
+    preview("shipped");
+    let stale = json!({"id":id, "token":abandoned["token"], "record":true});
+    assert!(invoke("apply_diff", stale)
+        .unwrap_err()
+        .as_str()
+        .unwrap()
+        .contains("expired"));
+    assert_eq!(
+        invoke("query_history", json!({"id":id})).unwrap(),
+        json!([])
+    );
+}
+
+#[test]
+fn guard_checks_each_statement_in_a_replayed_order_diff() {
+    let invoke = window();
+    let saved = invoke("save_profile", json!({"profile":local()})).unwrap();
+    let edits = ["1019", "1022"].map(|id| {
+        json!({"column":"status","original":{"order_id":id,"status":"pending"},"value":"paid"})
+    });
+    let preview = invoke(
+        "preview_diff",
+        json!({"id":saved["id"], "table":{"schema":"public","name":"orders"},
+               "primaryKey":["order_id"], "edits":edits}),
+    )
+    .unwrap();
+    let sql = preview["sql"].as_str().unwrap();
+    assert_eq!(sql.matches("UPDATE ONLY").count(), 2);
+    let inspect = |batch: &str| invoke("inspect_sql", json!({"sql":batch})).unwrap();
+    assert_eq!(inspect(sql), json!([]));
+
+    // A safe preview must not mask unfiltered statements later in the same batch.
+    let warnings = inspect(&format!(
+        "{sql}\nUPDATE ONLY public.orders SET status = 'paid'; DELETE FROM ONLY public.orders;"
+    ));
+    assert_eq!(warnings.as_array().unwrap().len(), 2);
+    assert_eq!(warnings[0]["statement"], 3);
+    assert_eq!(warnings[0]["code"], "UPDATE_WITHOUT_WHERE");
+    assert_eq!(warnings[1]["statement"], 4);
+    assert_eq!(warnings[1]["code"], "DELETE_WITHOUT_WHERE");
+}
+
+#[test]
+#[ignore = "requires a disposable loopback PostgreSQL cluster and OS vault"]
+fn editor_to_draft_round_trip() {
+    let invoke = window();
+    let mut profile = local();
+    profile["port"] = json!(std::env::var("PG_GUARD_TEST_PORT")
+        .unwrap()
+        .parse::<u16>()
+        .unwrap());
+    if let Ok(database) = std::env::var("PG_GUARD_TEST_DATABASE") {
+        profile["database"] = json!(database);
+    }
+    let password = std::env::var("PG_GUARD_TEST_PASSWORD").ok();
+    let body = json!({"profile":profile,"password":password});
+    invoke("test_profile", body.clone()).unwrap();
+    let saved = invoke("save_profile", body).unwrap();
+    let id = &saved["id"];
+    let table = format!("ipc_{}", uuid::Uuid::new_v4().simple());
+    let run = |sql: &str| invoke("run_query", json!({"id":id,"sql":sql,"record":true}));
+    let browse = || {
+        invoke(
+            "browse_table",
+            json!({"id":id,"table":{"schema":"public","name":table},"index":false}),
+        )
+    };
+    let history = || invoke("query_history", json!({"id":id})).unwrap();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let setup = format!(
+            "CREATE TABLE public.{table}(id INT PRIMARY KEY, label TEXT);
+            INSERT INTO public.{table} VALUES(1,'before'),(2,'other')"
+        );
+        run(&setup).unwrap();
+        let initial = history();
+        assert_eq!(initial.as_array().unwrap().len(), 1);
+        assert_eq!(initial[0]["source"], "editor");
+        assert_eq!(initial[0]["sql"], setup);
+        let rows = browse().unwrap();
+        let metadata = &rows["editable"];
+        let preview = |edits: Value| {
+            invoke(
+                "preview_diff",
+                json!({"id":id,"table":metadata["table"],"primaryKey":metadata["primaryKey"],
+                   "edits":edits}),
+            )
+            .unwrap()
+        };
+        let apply = |diff: &Value, record: bool| {
+            invoke(
+                "apply_diff",
+                json!({"id":id,"token":diff["token"],"record":record}),
+            )
+        };
+        let edit = |key: &str, old: &str, new: &str| json!({"column":"label","original":{"id":key,"label":old},"value":new});
+        let label = |key: &str| {
+            let grid = browse().unwrap();
+            grid["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r[0] == key)
+                .unwrap()[1]
+                .clone()
+        };
+
+        let diff = preview(json!([
+            edit("1", "before", "O'Brien"),
+            edit("2", "other", "after")
+        ]));
+        assert_eq!(
+            diff["sql"].as_str().unwrap().matches("UPDATE ONLY").count(),
+            2
+        );
+        assert_eq!(label("1"), "before");
+        assert_eq!(history(), initial);
+        assert_eq!(apply(&diff, true).unwrap(), 2);
+        assert!(apply(&diff, true).is_err());
+        assert_eq!(label("1"), "O'Brien");
+        assert_eq!(label("2"), "after");
+        let committed = history();
+        assert_eq!(committed.as_array().unwrap().len(), 2);
+        assert_eq!(committed[0]["source"], "draftDiff");
+        assert_eq!(committed[0]["success"], true);
+        assert!(committed[0]["durationMs"].is_u64());
+        assert_eq!(committed[0]["sql"], diff["sql"]);
+        assert_eq!(committed[1], initial[0]);
+
+        // Replay the exact saved SQL from the editor. Neither old value still matches.
+        let replay = run(committed[0]["sql"].as_str().unwrap()).unwrap();
+        assert_eq!(replay["status"], "complete");
+        assert_eq!(replay["results"].as_array().unwrap().len(), 2);
+        for result in replay["results"].as_array().unwrap() {
+            assert_eq!(result["command"], "UPDATE");
+            assert_eq!(result["affected"], 0);
+        }
+        let replayed = history();
+        assert_eq!(replayed.as_array().unwrap().len(), 3);
+        assert_eq!(replayed[0]["source"], "editor");
+        assert_eq!(replayed[0]["success"], true);
+        assert_eq!(replayed[0]["sql"], committed[0]["sql"]);
+        assert_eq!(replayed[1], committed[0]);
+
+        let unlogged = preview(json!([edit("1", "O'Brien", "private")]));
+        assert_eq!(apply(&unlogged, false).unwrap(), 1);
+        assert_eq!(label("1"), "private");
+        invoke(
+            "run_query",
+            json!({"id":id,"sql":"SELECT 1","record":false}),
+        )
+        .unwrap();
+        assert_eq!(history(), replayed);
+
+        let stale = preview(json!([
+            edit("1", "private", "rollback"),
+            edit("2", "stale", "no")
+        ]));
+        assert!(apply(&stale, true)
+            .unwrap_err()
+            .as_str()
+            .unwrap()
+            .contains("No edits committed"));
+        assert_eq!(label("1"), "private");
+        let failed = history();
+        assert_eq!(failed.as_array().unwrap().len(), 4);
+        assert_eq!(failed[0]["source"], "draftDiff");
+        assert_eq!(failed[0]["success"], false);
+        assert_eq!(failed[0]["sql"], stale["sql"]);
+
+        let index=invoke("browse_table",json!({"id":id,"table":{"schema":"public","name":format!("{table}_pkey")},"index":true})).unwrap();
+        assert_eq!(index["rows"][0][1], table);
+        assert_eq!(history(), failed);
+
+        check_batch_results(&invoke, id, &table, committed[0]["sql"].as_str().unwrap());
+        assert_eq!(label("1"), "private"); // The failed batch rolled back.
+    }));
+    let drop_sql = format!("DROP TABLE IF EXISTS public.{table}");
+    let warning = run(&drop_sql).unwrap();
+    let dropped = invoke(
+        "run_query",
+        json!({"id":id,"sql":drop_sql,"record":false,"token":warning["token"]}),
+    );
+    invoke("delete_profile", json!({"id":id})).unwrap();
+    assert_eq!(dropped.unwrap()["status"], "complete");
+    if let Err(e) = outcome {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn check_batch_results(
+    invoke: &impl Fn(&str, Value) -> Result<Value, Value>,
+    id: &Value,
+    table: &str,
+    updates: &str,
+) {
+    let history = || invoke("query_history", json!({"id":id})).unwrap();
+    let run = |sql: &str, record: bool, token: &Value| {
+        invoke(
+            "run_query",
+            json!({"id":id, "sql":sql, "record":record, "token":token}),
+        )
+        .unwrap()
+    };
+    // This fixture has two Draft Diff updates separated by a blank line.
+    // Repeated SELECTs must keep their own positions even when the text matches.
+    let (first, second) = updates.split_once("\n\n").unwrap();
+    let plan = format!("EXPLAIN UPDATE public.{table} SET label = 'test';");
+    let invalid_plan = format!("EXPLAIN UPDATE public.{table} SET missing_column = 'test';");
+    let select = ("SELECT", "SELECT 1/1;");
+    let template = [
+        select,
+        select,
+        ("UPDATE", first),
+        ("UPDATE", second),
+        ("EXPLAIN", plan.as_str()),
+        select,
+        ("SELECT", "SELECT 1;"),
+        ("SELECT", "SELECT 2;"),
+    ];
+    for failure in std::iter::once(None).chain((1..=template.len()).map(Some)) {
+        let mut statements = template;
+        if let Some(n) = failure {
+            statements[n - 1] = if n == 5 {
+                ("EXPLAIN", invalid_plan.as_str())
+            } else {
+                ("SELECT", "SELECT 1/0;")
+            };
+        }
+        let batch = statements.map(|(_, sql)| sql).join("\n");
+        let before = history();
+        let warning = run(&batch, true, &Value::Null);
+        assert_eq!(warning["status"], "warning");
+        assert_eq!(warning["warnings"].as_array().unwrap().len(), 1);
+        assert_eq!(warning["warnings"][0]["statement"], 5);
+        assert_eq!(warning["warnings"][0]["code"], "UPDATE_WITHOUT_WHERE");
+        assert_eq!(history(), before);
+
+        let outcome = run(&batch, true, &warning["token"]);
+        check_ordered_results(&outcome, &statements, failure);
+        let logged = history();
+        assert_eq!(&logged.as_array().unwrap()[1..], before.as_array().unwrap());
+        assert_eq!(logged[0]["sql"], batch);
+        assert_eq!(logged[0]["source"], "editor");
+        assert_eq!(logged[0]["success"], failure.is_none());
+    }
+
+    // Drop privileges inside this batch only. EXPLAIN checks DELETE permission
+    // without executing the write or changing the cluster's grants.
+    let denied = format!("EXPLAIN DELETE FROM public.{table};");
+    let batch = format!("{updates}\nSET LOCAL ROLE pg_read_all_settings;\n{denied}\nSELECT 1;");
+    let before = history();
+    let warning = run(&batch, true, &Value::Null);
+    assert_eq!(warning["warnings"].as_array().unwrap().len(), 1);
+    assert_eq!(warning["warnings"][0]["statement"], 4);
+    assert_eq!(warning["warnings"][0]["code"], "DELETE_WITHOUT_WHERE");
+    assert_eq!(history(), before);
+    let outcome = run(&batch, true, &warning["token"]);
+    assert_eq!(outcome["status"], "failed");
+    assert!(outcome["error"].as_str().unwrap().starts_with("42501:"));
+    assert_eq!(outcome["results"].as_array().unwrap().len(), 3);
+    for index in 0..2 {
+        assert_eq!(outcome["results"][index]["command"], "UPDATE");
+        assert_eq!(outcome["results"][index]["affected"], 0);
+    }
+    assert_eq!(outcome["failed"]["sql"], denied);
+    assert_eq!(outcome["skipped"][0]["sql"], "SELECT 1;");
+    let logged = history();
+    assert_eq!(&logged.as_array().unwrap()[1..], before.as_array().unwrap());
+    assert_eq!(logged[0]["source"], "editor");
+    assert_eq!(logged[0]["sql"], batch);
+    assert_eq!(logged[0]["success"], false);
+    let mixed = format!(
+        "UPDATE public.{table} SET label = 'a;b' WHERE id = 2;
+         UPDATE public.{table} SET label = 'missing' WHERE id = 3;
+         SELECT id FROM public.{table} WHERE id = 3;
+         SELECT label FROM public.{table} WHERE id = 2;"
+    );
+    let unlogged = run(&mixed, false, &Value::Null);
+    let results = unlogged["results"].as_array().unwrap();
+    assert_eq!(results.len(), 4);
+    assert_eq!(results[0]["affected"], 1);
+    assert_eq!(results[1]["affected"], 0);
+    assert_eq!(results[2]["columns"], json!(["id"]));
+    assert_eq!(results[2]["rows"], json!([]));
+    assert_eq!(results[3]["rows"], json!([["a;b"]]));
+    assert_eq!(history(), logged);
+
+    // Only completed commands have results. Blank statements don't count,
+    // and semicolons inside strings must not split a skipped statement.
+    let change = format!("UPDATE public.{table} SET label = 'rollback' WHERE id = 1;");
+    let sql = "SELECT $$a;b$$, 1 / 0;";
+    let broken = format!("{change}\n{sql}\n;; SELECT 'x;y'; ; SELECT 42;");
+    let partial = run(&broken, false, &Value::Null);
+    assert_eq!(partial["results"].as_array().unwrap().len(), 1);
+    assert_eq!(partial["results"][0]["affected"], 1);
+    assert_eq!(
+        partial["failed"],
+        json!({"statement":2,"command":"SELECT","sql":sql})
+    );
+    assert_eq!(
+        partial["skipped"],
+        json!([
+            {"statement":3,"command":"SELECT","sql":"SELECT 'x;y';"},
+            {"statement":4,"command":"SELECT","sql":"SELECT 42;"}
+        ])
+    );
+
+    // A syntax error in a later statement can precede every CommandComplete.
+    // PostgreSQL positions are character based, even after multibyte text.
+    let malformed = "SELECT '已支付;';\nSELEC 2; SELECT 3;";
+    let warning = run(malformed, false, &Value::Null);
+    assert_eq!(warning["status"], "warning");
+    let syntax = run(malformed, false, &warning["token"]);
+    assert_eq!(syntax["status"], "failed");
+    assert_eq!(syntax["results"], json!([]));
+    assert_eq!(syntax["failed"]["statement"], 2);
+    assert_eq!(syntax["failed"]["sql"], "SELEC 2;");
+    assert_eq!(
+        syntax["skipped"],
+        json!([
+            {"statement":1,"command":null,"sql":"SELECT '已支付;';"},
+            {"statement":3,"command":null,"sql":"SELECT 3;"}
+        ])
+    );
+    assert!(syntax["error"].as_str().unwrap().starts_with("42601:"));
+    assert_eq!(history(), logged);
+}
+
+fn check_ordered_results(outcome: &Value, statements: &[(&str, &str)], failure: Option<usize>) {
+    let completed = outcome["results"].as_array().unwrap();
+    assert_eq!(completed.len(), failure.map_or(statements.len(), |n| n - 1));
+    for (result, &(command, sql)) in completed.iter().zip(statements) {
+        assert_eq!(result["command"], command);
+        match command {
+            "UPDATE" => assert_eq!(result["affected"], 0),
+            "EXPLAIN" => {
+                assert_eq!(result["columns"], json!(["QUERY PLAN"]));
+                assert!(!result["rows"].as_array().unwrap().is_empty());
+            }
+            "SELECT" => {
+                let expected = if sql == "SELECT 2;" { "2" } else { "1" };
+                assert_eq!(result["rows"], json!([[expected]]));
+            }
+            _ => unreachable!(),
+        }
+    }
+    if let Some(n) = failure {
+        assert_eq!(outcome["status"], "failed");
+        let code = if n == 5 { "42703:" } else { "22012:" };
+        assert!(outcome["error"].as_str().unwrap().starts_with(code));
+        let source =
+            |i: usize| json!({"statement":i+1, "command":statements[i].0, "sql":statements[i].1});
+        assert_eq!(outcome["failed"], source(n - 1));
+        let skipped = (n..statements.len()).map(source).collect();
+        assert_eq!(outcome["skipped"], Value::Array(skipped));
+    } else {
+        assert_eq!(outcome["status"], "complete");
+    }
+}

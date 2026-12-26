@@ -1,0 +1,27 @@
+[package]
+name = "pg-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytes = "1"
+futures-util = "0.3"
+native-tls = "0.2"
+postgres-native-tls = "0.5"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde.workspace = true
+sqlparser = { version = "0.59", features = ["visitor"] }
+tokio.workspace = true
+tokio-postgres = "0.7"
+tokio-util.workspace = true
+uuid.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_Foundation"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", features = ["apple-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }

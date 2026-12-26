@@ -1,0 +1,153 @@
+//! A confirmation authorizes one specific operation on one saved profile.
+//! The renderer cannot bypass a warning with a boolean or provide SQL to apply a draft.
+use crate::{
+    diff::{self, Edit},
+    guard::{self, Warning},
+    postgres::Table,
+    Environment, Profile,
+};
+use std::time::{Duration, Instant};
+use uuid::Uuid;
+
+pub struct Draft {
+    pub table: Table,
+    pub primary_key: Vec<String>,
+    pub edits: Vec<Edit>,
+}
+
+enum Operation {
+    Editor(String),
+    Grid { draft: Draft, sql: String },
+}
+
+struct Pending {
+    profile: Profile,
+    operation: Operation,
+    token: String,
+    issued: Instant,
+}
+
+#[derive(Default)]
+pub struct Policy(Option<Pending>);
+
+const EXPIRED: &str = "Confirmation expired or changed. Review the operation again.";
+
+impl Policy {
+    fn issue(&mut self, profile: &Profile, operation: Operation) -> String {
+        let token = Uuid::new_v4().to_string();
+        self.0 = Some(Pending {
+            profile: profile.clone(),
+            operation,
+            token: token.clone(),
+            issued: Instant::now(),
+        });
+        token
+    }
+
+    fn consume(&mut self, profile: &Profile, token: &str) -> Result<Operation, String> {
+        let pending = self.0.take().ok_or(EXPIRED)?;
+        if pending.profile != *profile
+            || pending.token != token
+            || pending.issued.elapsed() > Duration::from_secs(300)
+        {
+            return Err(EXPIRED.into());
+        }
+        Ok(pending.operation)
+    }
+
+    pub fn authorize(
+        &mut self,
+        profile: &Profile,
+        sql: &str,
+        token: Option<&str>,
+    ) -> Result<Option<(Vec<Warning>, String)>, String> {
+        if sql.trim().is_empty() || sql.len() > 1024 * 1024 || sql.contains('\0') {
+            return Err("Enter SQL up to 1 MiB without NUL characters.".into());
+        }
+        if profile.read_only {
+            guard::check_read_only(sql)?;
+            return Ok(None);
+        }
+        if let Some(token) = token {
+            return match self.consume(profile, token)? {
+                Operation::Editor(original) if original == sql => Ok(None),
+                _ => Err(EXPIRED.into()),
+            };
+        }
+        let warnings = guard::inspect(sql)?;
+        if (profile.environment == Environment::Prod || profile.guard) && !warnings.is_empty() {
+            let token = self.issue(profile, Operation::Editor(sql.to_owned()));
+            return Ok(Some((warnings, token)));
+        }
+        Ok(None)
+    }
+
+    pub fn preview(&mut self, profile: &Profile, draft: Draft) -> Result<(String, String), String> {
+        if profile.read_only {
+            return Err("This connection is read-only.".into());
+        }
+        let sql = diff::preview(&draft.table, &draft.primary_key, &draft.edits)?;
+        // Bind the exact preview to the one-use token. Only the structured draft
+        // drives execution; the SQL is for display and optional local history.
+        let token = self.issue(
+            profile,
+            Operation::Grid {
+                draft,
+                sql: sql.clone(),
+            },
+        );
+        Ok((sql, token))
+    }
+
+    pub fn confirm(&mut self, profile: &Profile, token: &str) -> Result<(Draft, String), String> {
+        if profile.read_only {
+            return Err("This connection is read-only.".into());
+        }
+        match self.consume(profile, token)? {
+            Operation::Grid { draft, sql } => Ok((draft, sql)),
+            _ => Err(EXPIRED.into()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const SQL: &str = "DELETE FROM sessions";
+
+    #[test]
+    fn prod_ignores_guard_opt_out_and_requires_exact_one_use_confirmation() {
+        let mut policy = Policy::default();
+        let p = Profile {
+            environment: Environment::Prod,
+            ..Profile::default()
+        };
+        let token = policy.authorize(&p, SQL, None).unwrap().unwrap().1;
+        assert!(policy
+            .authorize(&p, "DELETE FROM other", Some(&token))
+            .is_err());
+        let token = policy.authorize(&p, SQL, None).unwrap().unwrap().1;
+        let other = Profile {
+            id: "second".into(),
+            ..p.clone()
+        };
+        assert!(policy.authorize(&other, SQL, Some(&token)).is_err());
+        let token = policy.authorize(&p, SQL, None).unwrap().unwrap().1;
+        assert!(policy.authorize(&p, SQL, Some(&token)).unwrap().is_none());
+        assert!(policy.authorize(&p, SQL, Some(&token)).is_err());
+    }
+
+    #[test]
+    fn toggling_read_only_blocks_editor_and_grid() {
+        let mut policy = Policy::default();
+        let mut p = Profile {
+            guard: true,
+            ..Profile::default()
+        };
+        let token = policy.authorize(&p, SQL, None).unwrap().unwrap().1;
+        p.read_only = true;
+        assert!(policy.authorize(&p, SQL, Some(&token)).is_err());
+        assert!(policy.confirm(&p, &token).is_err());
+        assert!(policy.authorize(&p, "SELECT 1", None).unwrap().is_none());
+    }
+}

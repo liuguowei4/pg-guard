@@ -1,0 +1,14 @@
+/.tools/
+/node_modules/
+/dist/
+/target/
+/src-tauri/gen/
+*.sqlite*
+*.db
+*.log
+.env*
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+/.vscode/
+/.idea/

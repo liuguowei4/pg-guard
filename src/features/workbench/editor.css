@@ -1,0 +1,92 @@
+.sql-editor {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  background: #fff;
+  color: #213149;
+  font: 14px/23px var(--mono);
+}
+.sql-gutter, .sql-source { position: relative; overflow: hidden; }
+.sql-gutter {
+  padding-inline: 10px;
+  background: #fafbfd;
+  border-right: 1px solid #e9edf2;
+  text-align: right;
+  color: #8290a4;
+  user-select: none;
+}
+.sql-editor pre, .sql-editor textarea {
+  margin: 0;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  font-variant-ligatures: none;
+  font-kerning: none;
+  letter-spacing: normal;
+  white-space: pre;
+  tab-size: 4;
+  overflow-wrap: normal;
+}
+.sql-editor pre { pointer-events: none; user-select: none; }
+.sql-gutter pre { min-width: 3ch; padding-inline: 0; }
+.sql-source pre { position: absolute; top: 0; left: 0; width: max-content; }
+.sql-source textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  resize: none;
+  color: transparent;
+  caret-color: #18273c;
+  background: transparent;
+}
+.sql-source textarea:focus-visible { outline: 1px solid #c5d7fb; outline-offset: -1px; }
+.sql-source textarea::selection { background: #5c93ff42; color: transparent; }
+.sql-keyword { color: #275edb; }
+.sql-comment { color: #738398; }
+.sql-string { color: #097966; }
+.sql-number { color: #8d49a4; }
+.sql-identifier { color: #50599b; }
+.sql-function { color: #8b4709; }
+.sql-type { color: #066980; }
+.sql-source .sql-measure { visibility: hidden; }
+.sql-options {
+  position: absolute;
+  z-index: 2;
+  width: min(326px, 85%);
+  max-height: min(212px, 34vh);
+  overflow: auto;
+  background: white;
+  padding: 4px;
+  border: 1px solid #d6deeb;
+  border-radius: 7px;
+  box-shadow: 0 6px 22px #18273c21, 0 1px 3px #18273c0d;
+  font-size: 13px;
+  user-select: none;
+}
+.sql-options [role=option] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 9px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.sql-options [role=option]:hover { background: #f2f5fa; }
+.sql-options [aria-selected=true], .sql-options [aria-selected=true]:hover { color: #214fb9; background: #e6eeff; }
+.sql-options span, .sql-options small { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.sql-options small { margin-left: auto; flex-shrink: 2; font: 11px "Segoe UI", system-ui, sans-serif; color: var(--muted); }
+.sql-editor[data-plain=true] .sql-source pre { visibility: hidden; }
+.sql-editor[data-plain=true] textarea, .sql-editor[data-plain=true] textarea::selection { color: inherit; }
+@media (forced-colors: active) {
+  .sql-editor .sql-source pre { display: none; }
+  .sql-editor .sql-source textarea { color: CanvasText; caret-color: CanvasText; }
+  .sql-editor .sql-source textarea::selection { color: HighlightText; background: Highlight; }
+}
