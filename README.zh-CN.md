@@ -1,12 +1,36 @@
-# PG Guard
+<h1 align="center">
+  <img src="docs/images/pg-guard-social-preview.png" width="100%" alt="PG Guard — 本地优先的 PostgreSQL 桌面客户端，支持 SQL 护栏和 Draft Diff 修改预览">
+</h1>
 
-[![Windows 回归测试](https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml/badge.svg?branch=main)](https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml) · [English](README.md) · [MIT 许可证](LICENSE)
+<p align="center">
+  <a href="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml"><img src="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml/badge.svg?branch=main" alt="Windows 回归测试" align="middle"></a>
+  &nbsp; · &nbsp; <a href="LICENSE">MIT 许可证</a>
+  &nbsp; · &nbsp; <a href="README.md">English</a> / <strong>简体中文</strong>
+</p>
 
-本地优先的 PostgreSQL 桌面客户端。**SQL 护栏**在执行前标出高危语句，**Draft Diff** 让你先核对表格修改前后的值和生成的 SQL，再决定是否提交。生产连接默认只读，无需云账号，不采集遥测数据。
+<p align="center">
+  PG Guard 是本地优先的 PostgreSQL 桌面客户端，无需云账号，不采集遥测数据。<br>
+  生产连接默认只读。<a href="#sql-护栏">SQL 护栏</a>标出高危语句，<a href="#draft-diff">Draft Diff</a> 让你在提交前核对新旧值和生成的 SQL。
+</p>
 
-**[下载 Windows x64 压缩包](https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip)** · [SHA256 校验文件](https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip.sha256) · [v0.1.0 预发布说明](https://github.com/liuguowei4/pg-guard/releases/tag/v0.1.0)
+<p align="center">
+  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip">下载 Windows x64 版（ZIP）</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip.sha256">SHA256 校验文件</a>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.1.0">v0.1.0 预发布说明</a>
+</p>
 
-核对压缩包的 SHA256 后，解压并运行 `pg-guard.exe`。此预览版尚未进行代码签名，运行需要 Microsoft Edge WebView2 Runtime。
+<details>
+<summary>Windows 安装与校验</summary>
+
+此预览版尚未进行代码签名，运行需要 Microsoft Edge WebView2 Runtime。下载 ZIP 和校验文件后，在下载目录中打开 PowerShell，运行以下命令。
+
+```powershell
+Get-FileHash .\PG-Guard-0.1.0-windows-x64.zip -Algorithm SHA256
+```
+
+将输出的哈希值与 `.sha256` 文件中的值进行比对，字母大小写不影响结果。确认一致后解压 ZIP，运行 `pg-guard.exe`。
+
+</details>
 
 ## SQL 护栏
 

@@ -1,12 +1,36 @@
-# PG Guard
+<h1 align="center">
+  <img src="docs/images/pg-guard-social-preview.png" width="100%" alt="PG Guard — Local-first PostgreSQL desktop client with SQL guardrails and Draft Diff">
+</h1>
 
-[![Windows regression tests](https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml/badge.svg?branch=main)](https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml) · [简体中文](README.zh-CN.md) · [MIT license](LICENSE)
+<p align="center">
+  <a href="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml"><img src="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml/badge.svg?branch=main" alt="Windows regression tests" align="middle"></a>
+  &nbsp; · &nbsp; <a href="LICENSE">MIT license</a>
+  &nbsp; · &nbsp; <strong>English</strong> / <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-A local-first PostgreSQL desktop client. **SQL guard** flags risky statements before a batch runs. **Draft Diff** shows the old values, new values and generated SQL before you commit grid edits. Production connections start read-only. No cloud account or telemetry.
+<p align="center">
+  PG Guard is a local-first PostgreSQL desktop client. No cloud account or telemetry.<br>
+  Prod starts read-only. <a href="#sql-guard">SQL guard</a> flags risky statements. <a href="#draft-diff">Draft Diff</a> previews edits and SQL before commit.
+</p>
 
-**[Download for Windows x64 (ZIP)](https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip)** · [SHA256 checksum](https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip.sha256) · [v0.1.0 pre-release notes](https://github.com/liuguowei4/pg-guard/releases/tag/v0.1.0)
+<p align="center">
+  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip">Download for Windows x64 (ZIP)</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip.sha256">SHA256 checksum</a>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.1.0">v0.1.0 pre-release notes</a>
+</p>
 
-Verify the ZIP against the checksum, extract it and open `pg-guard.exe`. This unsigned preview requires the Microsoft Edge WebView2 Runtime.
+<details>
+<summary>Windows setup and verification</summary>
+
+This unsigned preview requires the Microsoft Edge WebView2 Runtime. Download the ZIP and its checksum, then open PowerShell in the download folder.
+
+```powershell
+Get-FileHash .\PG-Guard-0.1.0-windows-x64.zip -Algorithm SHA256
+```
+
+Compare the hash with the value in the `.sha256` file, ignoring letter case. If they match, extract the ZIP and run `pg-guard.exe`.
+
+</details>
 
 ## SQL guard
 
