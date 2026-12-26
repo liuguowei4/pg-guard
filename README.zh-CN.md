@@ -235,6 +235,19 @@ npm run tauri dev
 
 ### 验证
 
+[演示与下载检查](https://github.com/liuguowei4/pg-guard/actions/workflows/links.yml)会在每次推送、发布正式版或预发布版时运行。推送时检查最近公开发布的版本，包含预发布版。发布时检查本次发布的标签。修改发布说明或替换附件后，可以在 `main` 分支点击 **Run workflow** 重新检查。
+
+工作流检查中英文 README、双语官网和公开发布页中的四段 GIF 及 Windows x64 下载链接。它会用 Chrome 逐个打开官网演示，核对 ZIP 与 SHA256 文件并逐项读取压缩包，不会运行客户端。发版时请同步更新各页面的下载链接。
+
+使用 Python 3.12 在虚拟环境中安装检查依赖后，即可离线运行检查脚本的测试。
+
+```sh
+python -m pip install -r scripts/link_check/requirements.txt
+python -m unittest discover -s scripts/link_check -v
+```
+
+客户端的验证命令如下。
+
 ```sh
 npm test
 npm run build
