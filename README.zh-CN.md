@@ -4,7 +4,11 @@
 
 <p align="center">
   <a href="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml"><img src="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml/badge.svg?branch=main" alt="Windows 回归测试" align="middle"></a>
-  &nbsp; · &nbsp; <strong><a href="https://liuguowei4.github.io/pg-guard/zh/">中文官网</a></strong>
+  &nbsp; <a href="https://github.com/liuguowei4/pg-guard/actions/workflows/links.yml"><img src="https://github.com/liuguowei4/pg-guard/actions/workflows/links.yml/badge.svg?branch=main" alt="演示与下载检查" align="middle"></a>
+</p>
+
+<p align="center">
+  <strong><a href="https://liuguowei4.github.io/pg-guard/zh/">中文官网</a></strong>
   &nbsp; · &nbsp; <a href="LICENSE">MIT 许可证</a>
   &nbsp; · &nbsp; <a href="README.md">English</a> / <strong>简体中文</strong>
 </p>
