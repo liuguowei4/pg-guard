@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml"><img src="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml/badge.svg?branch=main" alt="Windows regression tests" align="middle"></a>
+  &nbsp; · &nbsp; <strong><a href="https://liuguowei4.github.io/pg-guard/">Official website</a></strong>
   &nbsp; · &nbsp; <a href="LICENSE">MIT license</a>
   &nbsp; · &nbsp; <strong>English</strong> / <a href="README.zh-CN.md">简体中文</a>
 </p>
