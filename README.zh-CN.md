@@ -15,9 +15,9 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip">下载 Windows x64 版（ZIP）</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip.sha256">SHA256 校验文件</a>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.1.0">v0.1.0 预发布说明</a>
+  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.2.0/PG-Guard-0.2.0-windows-x64.zip">下载 Windows x64 版（ZIP）</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.2.0/PG-Guard-0.2.0-windows-x64.zip.sha256">SHA256 校验文件</a>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.2.0">v0.2.0 预发布说明</a>
 </p>
 
 <details>
@@ -26,7 +26,7 @@
 此预览版尚未进行代码签名，运行需要 Microsoft Edge WebView2 Runtime。下载 ZIP 和校验文件后，在下载目录中打开 PowerShell，运行以下命令。
 
 ```powershell
-Get-FileHash .\PG-Guard-0.1.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\PG-Guard-0.2.0-windows-x64.zip -Algorithm SHA256
 ```
 
 将输出的哈希值与 `.sha256` 文件中的值进行比对，字母大小写不影响结果。确认一致后解压 ZIP，运行 `pg-guard.exe`。
