@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PG Guard — 本地优先的 PostgreSQL 桌面客户端</title>
+  <meta name="description" content="本地优先的 PostgreSQL 桌面客户端。SQL 护栏在执行前标出高危语句，Draft Diff 让你在提交前看清每一处修改。">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="canonical" href="https://liuguowei4.github.io/pg-guard/zh/">
+  <link rel="alternate" hreflang="en" href="https://liuguowei4.github.io/pg-guard/">
+  <link rel="alternate" hreflang="zh-CN" href="https://liuguowei4.github.io/pg-guard/zh/">
+  <link rel="alternate" hreflang="x-default" href="https://liuguowei4.github.io/pg-guard/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="PG Guard — 本地优先的 PostgreSQL 桌面客户端">
+  <meta property="og:description" content="本地优先的 PostgreSQL 桌面客户端。SQL 护栏在执行前标出高危语句，Draft Diff 让你在提交前看清每一处修改。">
+  <meta property="og:url" content="https://liuguowei4.github.io/pg-guard/zh/">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:image" content="https://liuguowei4.github.io/pg-guard/images/pg-guard-social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="PG Guard · SQL guardrails &amp; Draft Diff">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="../mark.svg">
+  <link rel="stylesheet" href="../site.css">
+  <script defer src="../site.js"></script>
+</head>
+<body id="top">
+  <a href="#main" class="skip">跳到正文</a>
+  <header class="mast">
+    <div class="wrap bar">
+      <a class="brand" href="#top" aria-label="PG Guard 首页"><img width="36" height="36" src="../mark.svg" alt="">PG Guard</a>
+      <nav id="navigation" aria-label="主导航">
+        <a href="#features">核心功能</a>
+        <a href="#demos">操作演示</a>
+        <a href="#install">下载安装</a>
+        <a href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md">使用文档</a>
+      </nav>
+      <div class="utilities">
+        <a class="language" lang="en" hreflang="en" href="../"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#globe"/></svg>English</a>
+        <a class="repo" href="https://github.com/liuguowei4/pg-guard" aria-label="PG Guard 的 GitHub 仓库"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#github"/></svg><span>GitHub</span></a>
+        <button type="button" class="menu" aria-expanded="false" aria-controls="navigation" aria-label="导航菜单"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#menu"/></svg><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#close"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="wrap intro">
+        <div class="message">
+          <a class="release" href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.1.0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#tag"/></svg>v0.1.0 预发布版</a>
+          <h1>为 PostgreSQL<br><span>加上生产护栏</span></h1>
+          <p>本地优先的 PostgreSQL 桌面客户端。SQL 护栏在执行前标出高危语句，Draft Diff 让你在提交前看清每一处修改。</p>
+          <div class="actions">
+            <a class="button primary" href="https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#windows"/></svg>下载 Windows 版</a>
+            <a href="#demos" class="button secondary"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#play"/></svg>观看演示</a>
+          </div>
+          <div class="spec">Windows x64 <span>·</span> ZIP <span>·</span> 5.8 MB <span>·</span> <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip.sha256">SHA256 校验文件</a></div>
+        </div>
+        <div class="art" aria-hidden="true">
+          <img src="../images/pg-guard-social-preview.png" width="1280" height="640" fetchpriority="high" alt="">
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap features" id="features" aria-label="核心功能">
+      <div class="feature">
+        <div class="symbol"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#local"/></svg></div>
+        <div><h2>本地优先</h2><p>无需云账号，零遥测。连接密码保存在系统凭据库中，历史记录留在本机。</p></div>
+      </div>
+      <div class="feature">
+        <div class="symbol"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#shield"/></svg></div>
+        <div><h2>SQL 护栏</h2><p>生产连接默认只读。执行前先核对高危语句和目标连接。</p></div>
+      </div>
+      <div class="feature">
+        <div class="symbol"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#diff"/></svg></div>
+        <div><h2>Draft Diff</h2><p>先在本地暂存单元格修改，再核对新旧值和生成的 SQL，确认后提交。</p></div>
+      </div>
+    </section>
+
+    <section class="tour" id="demos" aria-labelledby="tour-title">
+      <div class="wrap tour-layout">
+        <div class="tour-copy">
+          <h2 id="tour-title">实际操作演示</h2>
+          <div class="tabs" role="tablist" aria-label="选择演示">
+            <button type="button" role="tab" id="tab-guard" aria-controls="panel-guard" aria-selected="true" tabindex="0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#shield"/></svg>SQL 护栏</button>
+            <button type="button" role="tab" id="tab-draft" aria-controls="panel-draft" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#diff"/></svg>Draft Diff</button>
+          </div>
+          <div id="panel-guard" role="tabpanel" aria-labelledby="tab-guard" tabindex="0">
+            <h3>发现漏写的 WHERE</h3>
+            <p>第一条查询的 <code>WHERE</code> 只对它自身生效。护栏会标出第 2 条语句，因为 <code>EXPLAIN</code> 中的 <code>UPDATE</code> 没有限定范围。选择 <strong>Cancel</strong>，两条语句都不会执行。</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#sql-护栏">查看示例步骤</a>
+          </div>
+          <div id="panel-draft" role="tabpanel" aria-labelledby="tab-draft" tabindex="0" hidden>
+            <h3>核对改价 SQL</h3>
+            <p>在表格中把单价从 <code>39.90</code> 改为 <code>34.90</code> 并暂存。预览生成的 SQL，核对主键和原价条件，再点击 <strong>Confirm &amp; commit</strong>。提交后表格会自动刷新。</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#draft-diff">查看示例步骤</a>
+          </div>
+          <noscript>
+            <p>查看演示 &nbsp; <a href="../images/sql-guard.gif">SQL 护栏</a> · <a href="../images/draft-diff.gif">Draft Diff</a></p>
+          </noscript>
+        </div>
+        <div class="media-slot">
+          <figure class="screen">
+            <img id="demo-guard" src="../images/sql-review.jpg" data-gif="../images/sql-guard.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL 护栏标记第 2 条语句，EXPLAIN 里的 UPDATE 没有 WHERE 条件。">
+            <img id="demo-draft" src="../images/draft-diff.jpg" data-gif="../images/draft-diff.gif" data-duration="15" loading="lazy" width="1040" height="688" alt="Draft Diff 对比 39.90 和 34.90，预览 1 号商品的 UPDATE。" hidden>
+            <figcaption>
+              <span class="clock"></span>
+              <button type="button" class="switch">
+                <span class="still"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#photo"/></svg>查看截图</span>
+                <span class="motion"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#play"/></svg>播放动图</span>
+              </button>
+              <button type="button" class="expand" aria-label="放大演示" title="放大演示"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#expand"/></svg></button>
+              <button type="button" class="dismiss" aria-label="关闭" title="关闭"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#close"/></svg></button>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+      <dialog aria-label="放大演示"></dialog>
+    </section>
+
+    <section id="install" class="wrap install" aria-labelledby="install-title">
+      <div>
+        <h2 id="install-title">下载 PG Guard</h2>
+        <p>Windows x64 · v0.1.0 预发布版</p>
+        <div class="actions"><a class="button primary" href="https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#windows"/></svg>下载 Windows 版</a></div>
+        <div class="links"><a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.1.0">发布说明</a><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.1.0/PG-Guard-0.1.0-windows-x64.zip.sha256">SHA256 校验文件</a></div>
+      </div>
+      <div class="instructions">
+        <h3>在 Windows 上安装</h3>
+        <p>此预览版尚未签名，运行需要 Microsoft Edge WebView2 Runtime。下载 ZIP 和校验文件，在下载目录中打开 PowerShell，执行以下命令。</p>
+        <div class="command">
+          <code>Get-FileHash .\PG-Guard-0.1.0-windows-x64.zip -Algorithm SHA256</code>
+          <button type="button" class="copy" title="复制命令" aria-label="复制命令"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#copy"/></svg></button>
+          <span role="status"></span>
+        </div>
+        <p>将结果与 <code>.sha256</code> 文件比对。确认一致后解压 ZIP，运行 <code>pg-guard.exe</code>。建议先在本地测试库中体验。</p>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap foot">
+      <a class="brand" href="#top" aria-label="PG Guard 首页"><img width="36" height="36" src="../mark.svg" alt="">PG Guard</a>
+      <a href="https://github.com/liuguowei4/pg-guard/blob/main/LICENSE">MIT 许可证</a>
+      <a href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md">使用文档</a>
+      <a href="https://github.com/liuguowei4/pg-guard/issues">反馈问题</a>
+      <a href="https://github.com/liuguowei4/pg-guard"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#github"/></svg>GitHub</a>
+    </div>
+  </footer>
+</body>
+</html>
