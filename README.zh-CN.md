@@ -34,9 +34,18 @@ Get-FileHash .\PG-Guard-0.1.0-windows-x64.zip -Algorithm SHA256
 
 ## SQL 护栏
 
-假设你只想改 **1 号商品** 的价格。`WHERE product_id = 1` 只对第一条 `SELECT` 生效。第二条 `EXPLAIN` 里的 `UPDATE` 没有 `WHERE`，更新范围涵盖所有商品。PG Guard 在整批 SQL 执行前只标出**第 2 条**，同时显示目标连接、警告原因和完整 SQL。
+假设你只想改 **1 号商品** 的价格。`WHERE product_id = 1` 只对第一条 `SELECT` 生效。`EXPLAIN` 里的 `UPDATE` 没有 `WHERE`，更新范围涵盖所有商品。
+
+在开启护栏的 Local 连接中点击 **Run SQL**，PG Guard 只标出**第 2 条**。核对目标连接和完整 SQL 后，点击 **Cancel**，两条语句都不会执行。
+
+![PG Guard 拦下整批 SQL，指出第 2 条 UPDATE 缺少 WHERE，点击 Cancel 后返回编辑器](docs/images/sql-guard.gif)
+
+<details>
+<summary>查看高危 SQL 警告截图</summary>
 
 ![Windows 版 PG Guard 在 Local 连接上提示第 2 条 UPDATE 缺少 WHERE 条件](docs/images/sql-review.jpg)
+
+</details>
 
 **没有数据库也能试。** 把下面的示例粘贴到欢迎页，点击 **Check SQL**。离线检查与工作台使用同一套解析器，不会执行 SQL，也不会写入 History。
 
@@ -49,25 +58,27 @@ EXPLAIN UPDATE public.products
 SET unit_price = 34.90;
 ```
 
-普通的 `EXPLAIN` 只请求执行计划，护栏仍会检查其中的写入语句。请勿加上 `ANALYZE`，否则 PostgreSQL 会实际执行更新。在开启护栏的 Local 连接中体验时，点击弹窗里的 **Cancel** 即可取消整批操作。
+普通的 `EXPLAIN` 只请求执行计划，护栏仍会检查其中的写入语句。请勿加上 `ANALYZE`，否则 PostgreSQL 会实际执行更新。
 
 ## Draft Diff
 
-从 **Explorer** 打开 `public.products`。双击 1 号商品的 `unit_price`，将 `39.90` 改成 `34.90`，点击 **Stage change**。此时高亮的单元格只在本地暂存。点击 **Review SQL (1)**，即可核对新旧价格和将要执行的 SQL。
+从 **Explorer** 打开 `public.products`。双击 1 号商品（Notebook）的 `unit_price`，将 `39.90` 改成 `34.90`，点击 **Stage change**。此时高亮的单元格只在本地暂存。点击 **Review SQL (1)**，即可核对新旧价格和将要执行的 SQL。
 
-![Draft Diff 显示单价从 39.90 改为 34.90，生成的 UPDATE 同时检查商品主键 1 和原价](docs/images/draft-diff.jpg)
-
-生成的 `UPDATE` 会同时核对主键和原价。若其他人已改过价格，这条更新就无法匹配。只要任意一条更新影响的行数不等于 1，整批修改就会回滚。
-
-- **Back to drafts** 会保留暂存内容。再点 **Discard all** 即可放弃修改，不写入 PostgreSQL，也不新增历史记录。
-- **Confirm & commit** 会在一个事务中提交所有暂存修改。同一行的多个单元格修改会合并为一条 `UPDATE`。
+![暂存 Notebook 的改价，在 Draft Diff 中核对 SQL 并确认提交一行，刷新后的表格显示新价格 34.90](docs/images/draft-diff.gif)
 
 <details>
-<summary>查看 Windows 工作台中的暂存单元格</summary>
+<summary>查看暂存单元格和 SQL 预览截图</summary>
 
 ![Explorer 中已打开 public.products，改价单元格高亮，等待点击 Review SQL](docs/images/staged-edit.jpg)
 
+![Draft Diff 显示单价从 39.90 改为 34.90，生成的 UPDATE 同时检查商品主键 1 和原价](docs/images/draft-diff.jpg)
+
 </details>
+
+生成的 `UPDATE` 会同时核对主键和原价。若其他人已改过价格，这条更新就无法匹配。只要任意一条更新影响的行数不等于 1，整批修改就会回滚。
+
+- **Confirm & commit** 会在一个事务中提交所有暂存修改。同一行的多个单元格修改会合并为一条 `UPDATE`。本例提交后，表格自动刷新，显示新价格和 `1 row committed` 提示。
+- **Back to drafts** 会保留暂存内容。再点 **Discard all** 即可放弃修改，不写入 PostgreSQL，也不新增历史记录。
 
 ## 在本地体验
 

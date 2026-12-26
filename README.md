@@ -34,9 +34,18 @@ Compare the hash with the value in the `.sha256` file, ignoring letter case. If 
 
 ## SQL guard
 
-Suppose you want to change the price of **one product**. The filter `product_id = 1` applies only to the first `SELECT`. PG Guard flags **statement 2** because the `UPDATE` inside `EXPLAIN` has no `WHERE` and targets every product. The dialog shows the connection, the warning and the full batch before anything runs.
+Suppose you want to change the price of **one product**. The filter `product_id = 1` applies only to the first `SELECT`. The `UPDATE` inside `EXPLAIN` has no `WHERE` and targets every product.
+
+Click **Run SQL** on a guarded Local connection. PG Guard flags only **statement 2**. Review the connection and full batch, then choose **Cancel** before either statement runs.
+
+![PG Guard pauses a two-statement batch, flags the unfiltered UPDATE in statement 2 and returns to the editor on Cancel](docs/images/sql-guard.gif)
+
+<details>
+<summary>View the warning as a screenshot</summary>
 
 ![PG Guard on Windows flags only statement 2 in a Local batch because UPDATE has no WHERE clause](docs/images/sql-review.jpg)
+
+</details>
 
 **Try it without a database.** Paste the example into the welcome screen and click **Check SQL**. The offline check uses the workbench parser and saves nothing to History.
 
@@ -49,25 +58,27 @@ EXPLAIN UPDATE public.products
 SET unit_price = 34.90;
 ```
 
-Plain `EXPLAIN` requests a plan. PG Guard still inspects the nested write. Leave out `ANALYZE`, which would execute the update. On a guarded Local connection, choose **Cancel** in the review dialog to stop the batch.
+Plain `EXPLAIN` requests a plan. PG Guard still inspects the nested write. Leave out `ANALYZE`, which would execute the update.
 
 ## Draft Diff
 
-Open `public.products` from **Explorer**. Double-click `unit_price` for product 1, change `39.90` to `34.90` and choose **Stage change**. The highlighted cell is a local draft. Choose **Review SQL (1)** to see what would be written.
+Open `public.products` from **Explorer**. Double-click `unit_price` for product 1 (Notebook), change `39.90` to `34.90` and choose **Stage change**. The highlighted cell is a local draft. Choose **Review SQL (1)** to check both prices and the generated SQL.
 
-![Draft Diff shows the price change from 39.90 to 34.90 and an UPDATE checking product ID 1 and the original price](docs/images/draft-diff.jpg)
-
-The generated `UPDATE` checks both the primary key and the original price. If someone else has changed that price, the update no longer matches. If any update affects zero rows or more than one row, PG Guard rolls back the entire batch.
-
-- **Back to drafts** keeps the edit. Choose **Discard all** to abandon it without writing to PostgreSQL or History.
-- **Confirm & commit** applies all staged edits in one transaction. Edits to multiple cells in the same row share one `UPDATE`.
+![Editing the Notebook price, reviewing the Draft Diff and committing one row. The refreshed grid shows 34.90.](docs/images/draft-diff.gif)
 
 <details>
-<summary>See the staged cell in the Windows workbench</summary>
+<summary>View screenshots of the staged cell and SQL preview</summary>
 
 ![Explorer with public.products open and a single highlighted price awaiting Review SQL](docs/images/staged-edit.jpg)
 
+![Draft Diff shows the price change from 39.90 to 34.90 and an UPDATE checking product ID 1 and the original price](docs/images/draft-diff.jpg)
+
 </details>
+
+The generated `UPDATE` checks both the primary key and the original price. If someone else has changed that price, the update no longer matches. If any update affects zero rows or more than one row, PG Guard rolls back the entire batch.
+
+- **Confirm & commit** applies all staged edits in one transaction. Edits to multiple cells in the same row share one `UPDATE`. Here, the grid refreshes with the new price and shows `1 row committed`.
+- **Back to drafts** keeps the edit. Choose **Discard all** to abandon it without writing to PostgreSQL or History.
 
 ## Try it locally
 
