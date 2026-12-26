@@ -1,4 +1,5 @@
 use pg_core::{
+    catalog::{self, RelationDetails},
     diff::{self, Edit},
     guard::{statement_commands, statement_ranges, Warning},
     policy::{Draft, Policy},
@@ -303,6 +304,21 @@ pub async fn list_objects(state: State<'_, Desktop>, id: String) -> Result<Vec<O
     )
     .await
     .map_err(|_| "Schema fetch timed out.")?
+}
+
+#[tauri::command]
+pub async fn describe_relation(
+    state: State<'_, Desktop>,
+    id: String,
+    table: Table,
+) -> Result<RelationDetails, String> {
+    let (p, password) = state.connection(&id)?;
+    tokio::time::timeout(
+        std::time::Duration::from_secs(25),
+        catalog::describe(&p, password.as_deref(), &table),
+    )
+    .await
+    .map_err(|_| "Loading the object structure timed out.")?
 }
 
 #[tauri::command]

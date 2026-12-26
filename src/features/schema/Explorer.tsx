@@ -45,6 +45,7 @@ export function Explorer({profile, objects, setObjects, selected, onOpen, disabl
     </label>
     {error ? <div className="tree-status" role="alert">{error}</div> :
       loading ? <div className="tree-status">Loading objects…</div> :
-      <SchemaTree filter={filter} objects={objects} selected={selected} onOpen={onOpen} disabled={disabled}/>}
+      <SchemaTree key={profile.id} profileId={profile.id} filter={filter} objects={objects}
+        selected={selected} onOpen={onOpen} disabled={disabled}/>}
   </>;
 }

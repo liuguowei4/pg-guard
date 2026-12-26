@@ -99,7 +99,17 @@ INSERT INTO public.products (product_id, product_name, unit_price, stock)
 VALUES (1, 'Notebook', 39.90, 86), (2, 'Travel mug', 89.00, 24);
 ```
 
-Filter Explorer by schema, object name or index parent. Open a view to browse its rows or an index to read its definition. Use **Cancel** to request query cancellation. Open **History** to load a previous batch without running it.
+Use **Cancel** to request query cancellation. Open **History** to load a previous batch without running it.
+
+## Explore a schema
+
+Filter **Explorer** by schema, object name or index parent. Click a table or view name to browse rows. Click the arrow beside it to inspect its structure without loading rows or replacing the current results.
+
+- **Columns** shows PostgreSQL types and marks primary key columns with a key. Open a column to check nullability, defaults, identity or generated expressions and comments. The primary key summary preserves the declared column order.
+- **Indexes** shows the access method, uniqueness and complete index definition, including expressions, included columns and predicates.
+- **Constraints** shows primary keys, foreign key targets, unique and check constraints. Invalid indexes and unvalidated constraints are flagged.
+
+Click the structure icon to the right of a table or view to open the full inspector. Filter the current section, copy quoted names or definitions and use **Refresh structure** after a schema change. Metadata is fetched on demand in a read-only transaction and kept in memory until you refresh Explorer or switch connections. Inspecting structure adds nothing to History.
 
 ## Production behavior
 
@@ -128,7 +138,25 @@ Connection passwords go to Windows Credential Manager with [local-machine persis
 
 **Ctrl/Cmd + Enter** follows the toolbar. With no selection, **Run SQL** submits the whole editor. With a selection, **Run selection** submits only the highlighted text, even if it is part of a statement. A whitespace-only selection does nothing. Guard checks, confirmation, statement numbers and history all refer to the submitted SQL. Check the selection carefully, especially the WHERE clause.
 
-The editor highlights PostgreSQL keywords, common functions and types. Suggestions use the current connection's Explorer data for schemas, tables and views. Refresh Explorer after schema changes. Completion makes no network requests. Suggestions appear as you type, or press **Ctrl + Space**. Use **↑/↓** to choose, **Tab** or a click to accept, and **Esc** to dismiss. **Enter** accepts a suggestion only after you explicitly open the list or navigate it.
+The editor highlights PostgreSQL keywords, common functions and types. Suggestions appear as you type, or press **Ctrl + Space**. Use **↑/↓** to choose, **Tab** or a click to accept, and **Esc** to dismiss. **Enter** accepts a suggestion only after you explicitly open the list or navigate it.
+
+### Column completion
+
+Try `SELECT * FROM public.products AS p WHERE ` and type `p.` to see the columns, PostgreSQL types and primary key markers. Type `p.un` and press **Tab** to insert `p."unit_price"`. The editor also looks after the cursor for `FROM` and `JOIN`, so aliases work in the select list. In a single-table query, press **Ctrl + Space** to suggest columns without a qualifier.
+
+CTEs and derived tables expose their output columns. In this example, replace the outer `*` with `d.` to see `id`, `amount` and `double_amount`. The original `order_id` and other fields from `orders` stay out of the list.
+
+```sql
+WITH recent AS (
+  SELECT order_id AS id, amount FROM public.orders
+)
+SELECT *
+FROM (SELECT r.*, r.amount * 2 AS double_amount FROM recent r) AS d;
+```
+
+The editor recognizes explicit column lists, quoted aliases, `*` and `alias.*`. Direct references retain known column types. Give complex expressions an `AS` alias for reliable completion. The editor skips ambiguous output names and expressions whose names it cannot infer.
+
+The editor shares Explorer's in-memory cache. The first lookup for a table or view reads its catalog metadata from the current PostgreSQL connection. It never sends the editor text for completion, runs the query or adds a history entry. Use **Refresh structure** or refresh Explorer after schema changes. Qualify the source table with its schema if the name is ambiguous.
 
 ### Running multiple statements
 

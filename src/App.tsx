@@ -1,22 +1,28 @@
-import { useEffect, useState } from "react";
-import { Database, LockKeyhole, Pencil, Plus } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Database, Info, LockKeyhole, Pencil, Plus } from "lucide-react";
 import { api, desktop } from "./api/client";
 import type { DbObject, Profile } from "./api/types";
 import { Explorer } from "./features/schema/Explorer";
+import { createMetadata, MetadataContext } from "./features/schema/metadata";
 import { Workbench } from "./features/workbench/Workbench";
 import { Welcome } from "./features/workbench/Welcome";
 import { ConnectionDialog } from "./features/connections/ConnectionDialog";
+import { AboutDialog } from "./features/about/AboutDialog";
 import mark from "../src-tauri/mark.svg";
 
 export default function App() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [active, setActive] = useState<Profile | null>(null);
   const [editing, setEditing] = useState<Profile | null | undefined>();
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<DbObject | null>(null);
   const [objects, setObjects] = useState<DbObject[]>([]);
+  // Refreshing Explorer or opening a profile replaces the cache. Late reads
+  // can only populate the old instance, never the current connection.
+  const metadata = useMemo(() => active && createMetadata(active.id), [active, objects]);
   const [revision, setRevision] = useState(0);
   const [buffers, setBuffers] = useState<Record<string,string>>({});
   useEffect(() => { api.list().then(setProfiles).catch(err => setError(String(err))); }, []);
@@ -44,9 +50,14 @@ export default function App() {
     if (active?.id === id) open(null);
   }
   const locked = busy || dirty;
-  return <div className="shell">
+  return <MetadataContext value={metadata}><div className="shell">
     <aside className="sidebar">
-      <div className="brand"><img src={mark} width="29" height="29" alt="" />PG Guard</div>
+      <div className="brand">
+        <img src={mark} width="29" height="29" alt="" />PG Guard
+        <button aria-haspopup="dialog" disabled={busy} onClick={() => setAboutOpen(true)}>
+          <Info size={15}/>About
+        </button>
+      </div>
       <div className="section-label">Connections <button disabled={locked} aria-label="New connection" title="New connection" onClick={() => setEditing(null)}><Plus size={17}/></button></div>
       <div className="profiles">
         {profiles.map((p, i) => <div key={p.id}>
@@ -72,6 +83,7 @@ export default function App() {
         setSql={value => setBuffers(prev => ({...prev, [active.id]: value}))}
         busy={busy} setBusy={setBusy} dirty={dirty} setDirty={setDirty} edit={() => setEditing(active)} />}
     </main>
+    {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)}/>}
     {editing !== undefined && <ConnectionDialog initial={editing} onClose={() => setEditing(undefined)} onSave={save} onDelete={remove} onTest={api.test}/>}
-  </div>;
+  </div></MetadataContext>;
 }

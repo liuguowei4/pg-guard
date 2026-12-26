@@ -82,6 +82,8 @@
 .sql-options [role=option]:hover { background: #f2f5fa; }
 .sql-options [aria-selected=true], .sql-options [aria-selected=true]:hover { color: #214fb9; background: #e6eeff; }
 .sql-options span, .sql-options small { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.sql-options span svg { color: #a76b00; margin-right: 5px; vertical-align: -1px; }
+.sql-options.sql-hint { width: fit-content; padding: 8px 12px; font: 12px "Segoe UI", system-ui, sans-serif; color: var(--muted); }
 .sql-options small { margin-left: auto; flex-shrink: 2; font: 11px "Segoe UI", system-ui, sans-serif; color: var(--muted); }
 .sql-editor[data-plain=true] .sql-source pre { visibility: hidden; }
 .sql-editor[data-plain=true] textarea, .sql-editor[data-plain=true] textarea::selection { color: inherit; }

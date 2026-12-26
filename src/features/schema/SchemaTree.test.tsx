@@ -11,7 +11,7 @@ const objects: DbObject[] = [
 
 function tree(filter: string) {
   return renderToStaticMarkup(
-    <SchemaTree objects={objects} filter={filter} onOpen={() => {}} selected={objects[2]} disabled={false} />,
+    <SchemaTree profileId="local" objects={objects} filter={filter} onOpen={() => {}} selected={objects[2]} disabled={false} />,
   );
 }
 

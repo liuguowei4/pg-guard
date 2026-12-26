@@ -99,7 +99,17 @@ INSERT INTO public.products (product_id, product_name, unit_price, stock)
 VALUES (1, 'Notebook', 39.90, 86), (2, 'Travel mug', 89.00, 24);
 ```
 
-可按 Schema、对象名或索引所属表过滤 Explorer。点击视图查看数据，点击索引查看定义。查询运行时可按 **Cancel** 请求取消。点击 **History** 中的记录只会将 SQL 载入编辑器。
+查询运行时可按 **Cancel** 请求取消。点击 **History** 中的记录只会将 SQL 载入编辑器。
+
+## 浏览数据库结构
+
+在 **Explorer** 里可以按 Schema、对象名或索引所属表过滤。点击表名或视图名查看数据。点击左侧箭头展开结构，不会读取业务行或替换当前结果。
+
+- **Columns** 显示 PostgreSQL 字段类型，用钥匙标出主键列。点击字段可查看可空性、默认值、标识列、生成表达式和注释。复合主键按定义顺序显示。
+- **Indexes** 展示索引方法、唯一性和完整定义，包括表达式、包含列和部分索引的过滤条件。
+- **Constraints** 展示主键、外键引用目标、唯一约束和检查条件。失效索引和未验证的约束会单独标注。
+
+点击表名或视图名右侧的结构图标，打开完整详情。可在当前分组内搜索、复制带引号的对象名或复制定义。结构变更后点击 **Refresh structure** 刷新当前对象。元数据按需在只读事务中加载，仅缓存在内存中。刷新 Explorer 或切换连接会清空缓存。查看结构不会写入 History。
 
 ## 生产护栏
 
@@ -128,7 +138,25 @@ SQLite 保存连接信息、分组、环境标签以及每个连接最近 100 �
 
 **Ctrl/Cmd + Enter** 与工具栏按钮的执行范围一致。没有选区时，**Run SQL** 运行全文。选中文字后，**Run selection** 只提交选中的原文，即使选区只包含一条语句的一部分。只选中空白时不会执行。护栏检测、二次确认、语句编号和历史记录都以实际提交的 SQL 为准。执行前请核对选区，尤其留意 WHERE 条件是否完整。
 
-编辑器会高亮 PostgreSQL 关键字、常用函数和类型。补全复用当前连接在 Explorer 中加载的 Schema、表和视图，不额外发起网络请求。数据库结构变化后可刷新 Explorer。输入时会自动提示，也可以按 **Ctrl + Space** 唤出候选。用 **↑/↓** 选择，按 **Tab** 或点击插入，按 **Esc** 关闭。仅在主动唤出列表或用方向键选择后，按回车才会接受补全。
+编辑器会高亮 PostgreSQL 关键字、常用函数和类型。输入时会自动提示，也可以按 **Ctrl + Space** 唤出候选。用 **↑/↓** 选择，按 **Tab** 或点击插入，按 **Esc** 关闭。仅在主动唤出列表或用方向键选择后，按回车才会接受补全。
+
+### 字段补全
+
+输入 `SELECT * FROM public.products AS p WHERE `，再输入 `p.`，即可看到字段名、PostgreSQL 类型和主键标记。继续输入到 `p.un`，按 **Tab** 可补成 `p."unit_price"`。编辑器也会识别光标后方 `FROM` 和 `JOIN` 中的别名，方便回到 SELECT 列表补字段。单表查询中可以直接按 **Ctrl + Space** 查看字段候选。
+
+CTE 和派生表按查询的输出字段提供补全。在下面的示例里，把最外层的 `*` 换成 `d.`，就能看到 `id`、`amount` 和 `double_amount`。已改名的 `order_id` 和未选出的订单字段不会出现在候选中。
+
+```sql
+WITH recent AS (
+  SELECT order_id AS id, amount FROM public.orders
+)
+SELECT *
+FROM (SELECT r.*, r.amount * 2 AS double_amount FROM recent r) AS d;
+```
+
+编辑器支持显式列名列表、带双引号的别名、`*` 和 `别名.*`，直接引用字段时会保留已知类型。建议用 `AS` 给复杂表达式命名。重名且有歧义的输出字段和无法推断名称的表达式会跳过。
+
+编辑器与 Explorer 共享内存缓存。首次补全某张表或视图时，会从当前 PostgreSQL 连接只读获取结构信息。补全过程不会发送编辑器里的 SQL、执行查询或写入历史。结构变更后可以点击 **Refresh structure** 或刷新 Explorer。多个 Schema 有同名表时，请在表名前写明 Schema。
 
 ### 一次执行多条 SQL
 

@@ -26,3 +26,9 @@ it("only requests a preview until the user confirms the draft", async () => {
   expect(invoke).toHaveBeenCalledTimes(1);
   expect(invoke).toHaveBeenCalledWith("preview_diff", { id: "local", table, primaryKey: ["id"], edits });
 });
+
+it("requests structure by profile and exact schema and relation names without editor SQL", async () => {
+  const table = { schema: "a.b", name: 'My "table"' };
+  await api.describe("local", table);
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("describe_relation", {id: "local", table});
+});

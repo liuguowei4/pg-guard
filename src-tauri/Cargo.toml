@@ -10,6 +10,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 pg-core = { path = "../crates/pg-core" }
 tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2.7"
 serde.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

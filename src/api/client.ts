@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { DbObject, Edit, HistoryEntry, Outcome, Profile, QueryResult, Table, Warning } from "./types";
+import type { DbObject, Edit, HistoryEntry, Outcome, Profile, QueryResult, RelationDetails, Table, Warning } from "./types";
 
 export const desktop = isTauri();
 const command = <T>(name: string, args?: Record<string, unknown>) =>
@@ -12,6 +12,8 @@ export const api = {
   test: (profile: Profile, password: string | null) => command<void>("test_profile", {profile, password}),
   delete: (id: string) => command<void>("delete_profile", {id}),
   objects: (id: string) => command<DbObject[]>("list_objects", {id}),
+  describe: (id: string, { schema, name }: Table) =>
+    command<RelationDetails>("describe_relation", {id, table: { schema, name }}),
   browse: (id: string, table: Table, index = false) => command<QueryResult>("browse_table", {id, table, index}),
   run: (id: string, sql: string, record: boolean, token?: string) => command<Outcome>("run_query", {id, sql, record, token}),
   cancel: () => command<void>("cancel_query"),

@@ -161,6 +161,21 @@ fn editor_to_draft_round_trip() {
         assert_eq!(initial.as_array().unwrap().len(), 1);
         assert_eq!(initial[0]["source"], "editor");
         assert_eq!(initial[0]["sql"], setup);
+        let structure = invoke(
+            "describe_relation",
+            json!({"id":id,"table":{"schema":"public","name":table}}),
+        )
+        .unwrap();
+        assert_eq!(structure["columns"][0]["dataType"], "integer");
+        assert_eq!(structure["columns"][0]["notNull"], true);
+        assert_eq!(structure["primaryKey"], json!(["id"]));
+        assert_eq!(structure["indexes"][0]["primary"], true);
+        assert!(structure["constraints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["kind"] == "PRIMARY KEY"));
+        assert_eq!(history(), initial);
         let rows = browse().unwrap();
         let metadata = &rows["editable"];
         let preview = |edits: Value| {

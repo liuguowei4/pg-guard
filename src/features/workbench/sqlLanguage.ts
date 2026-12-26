@@ -45,7 +45,7 @@ function quoteEnd(text: string, i: number, start: string) {
 }
 
 type WordKind = "keyword" | "function" | "type";
-interface Token {
+export interface Token {
   start: number;
   end: number;
   kind: WordKind | "identifier" | "number" | "comment" | "string";
@@ -93,9 +93,11 @@ export function sqlTokens(text: string): Token[] | null {
 
 interface Suggestion {
   label: string;
-  kind: WordKind | "table" | "view" | "schema";
+  kind: WordKind | "table" | "view" | "schema" | "column";
   insert: string;
   schema?: string;
+  dataType?: string;
+  primary?: boolean;
 }
 
 function words(list: Set<string>, kind: WordKind): Suggestion[] {
@@ -122,7 +124,7 @@ export function catalogSuggestions(objects: DbObject[]) {
   return items;
 }
 
-export function completeSql(text: string, cursor: number, tokens: Token[] | null, catalog: Suggestion[], explicit: boolean) {
+export function completionSite(text: string, cursor: number, tokens: Token[] | null, explicit: boolean) {
   if (!tokens || tokens.some(t => t.start < cursor && cursor < t.end &&
     (t.kind === "comment" || t.kind === "string" || t.kind === "identifier"))) return null;
 
@@ -132,6 +134,33 @@ export function completeSql(text: string, cursor: number, tokens: Token[] | null
   const qualified = context.endsWith(".");
   if (!explicit && !qualified && prefix.length < 2) return null;
   if (/^[\d$]/.test(prefix) || /[\w$\u0080-\uffff]/.test(text.charAt(cursor))) return null;
+  return { from: cursor - prefix.length, cursor, prefix, context, qualified };
+}
+
+export type CompletionSite = NonNullable<ReturnType<typeof completionSite>>;
+
+export interface CompletionColumn { name: string; dataType?: string }
+
+export function completeColumns(site: CompletionSite, details: { columns: CompletionColumn[]; primaryKey?: string[] }) {
+  const match = site.prefix.toLowerCase();
+  const options: Suggestion[] = [];
+  for (const { name, dataType } of details.columns) {
+    if (!name.toLowerCase().startsWith(match)) continue;
+    options.push({
+      kind: "column", label: name, insert: quote(name), dataType, primary: details.primaryKey?.includes(name),
+    });
+    if (options.length === 50) break;
+  }
+  return options.length ? { from: site.from, cursor: site.cursor, options } : null;
+}
+
+export function completeSql(text: string, cursor: number, tokens: Token[] | null, catalog: Suggestion[], explicit: boolean) {
+  const site = completionSite(text, cursor, tokens, explicit);
+  return site && completeCatalog(site, catalog, explicit);
+}
+
+export function completeCatalog(site: CompletionSite, catalog: Suggestion[], explicit: boolean) {
+  const { prefix, context, qualified, cursor } = site;
 
   const options: Suggestion[] = [];
   const match = prefix.toLowerCase();
@@ -154,5 +183,5 @@ export function completeSql(text: string, cursor: number, tokens: Token[] | null
     if (!options.length) add(vocabulary);
     if (!relation) add(catalog);
   }
-  return options.length ? { from: cursor - prefix.length, cursor, options } : null;
+  return options.length ? { from: site.from, cursor, options } : null;
 }

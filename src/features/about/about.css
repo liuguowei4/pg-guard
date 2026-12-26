@@ -1,0 +1,41 @@
+.about-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 20px 75px #14243b38;
+  color: inherit;
+}
+.about-dialog::backdrop { background: #14243b4d; }
+.about-dialog header, .about-dialog h2, .about-dialog a, .about-dialog footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.about-dialog header { padding: 20px 20px 0; gap: 12px; color: var(--muted); }
+.about-dialog h2 { margin: 0 0 3px; font-size: 18px; font-weight: 650; letter-spacing: -.4px; color: #18273c; }
+.about-dialog h2 span {
+  padding: 2px 7px;
+  background: #ecf2ff;
+  border-radius: 4px;
+  color: var(--blue);
+  font-size: 12px;
+  letter-spacing: normal;
+  font-weight: 600;
+}
+.about-dialog header button { align-self: flex-start; margin: -6px -6px 0 auto; padding: 7px; }
+.about-dialog p { margin: 16px 20px; color: #42526a; line-height: 1.6; }
+.about-dialog nav { margin: 0 20px 20px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.about-dialog a { padding: 11px 13px; color: inherit; font-weight: 500; text-decoration: none; }
+.about-dialog a + a { border-top: 1px solid var(--border); }
+.about-dialog a svg:first-child { color: var(--blue); }
+.about-dialog a svg:last-child { margin-left: auto; color: var(--muted); }
+.about-dialog a:hover, .about-dialog a:focus-visible { background: #f2f6ff; color: var(--blue); }
+.about-dialog a:focus-visible { outline: 2px solid #779ff2; outline-offset: -2px; }
+.about-dialog footer {
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+}
+.about-dialog footer span { color: var(--muted); font-size: 12px; }

@@ -1,3 +1,4 @@
+pub mod catalog;
 pub mod diff;
 pub mod guard;
 pub mod policy;

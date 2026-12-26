@@ -1,9 +1,12 @@
 import { useMemo, useState } from "react";
-import { ChevronRight, Database, Eye, Folder, FolderOpen, ListTree, Table2 } from "lucide-react";
+import { ChevronRight, Database, Eye, Folder, FolderOpen, ListTree, Table2, TableProperties } from "lucide-react";
 import type { DbObject } from "../../api/types";
+import { RelationBranches, useStructure } from "./Structure";
+import { RelationDialog } from "./RelationDialog";
 import "./schema.css";
 
 interface Props {
+  profileId: string;
   objects: DbObject[];
   filter: string;
   onOpen: (object: DbObject) => void;
@@ -29,11 +32,12 @@ function groupObjects(objects: DbObject[], query: string) {
   return schemas;
 }
 
-export function SchemaTree({ objects, filter, onOpen, selected, disabled }: Props) {
+export function SchemaTree({ profileId, objects, filter, onOpen, selected, disabled }: Props) {
   const query = filter.trim().toLowerCase();
   const schemas = useMemo(() => groupObjects(objects, query), [objects, query]);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [search, setSearch] = useState({ query: "", expanded: {} as Record<string, boolean> });
+  const structure = useStructure(profileId);
 
   // Keep search disclosures separate so clearing the filter restores the original tree.
   function branch(key: string, initiallyOpen: boolean) {
@@ -48,7 +52,7 @@ export function SchemaTree({ objects, filter, onOpen, selected, disabled }: Prop
   }
 
   return (
-    <nav className="pg-schema" aria-label="Database objects">
+    <><nav className="pg-schema" aria-label="Database objects">
       {!schemas.size && (
         <p role="status">{query ? "No matching objects" : "No objects to display"}</p>
       )}
@@ -75,12 +79,27 @@ export function SchemaTree({ objects, filter, onOpen, selected, disabled }: Prop
                   {open && items.map(object => {
                     const active = selected?.schema === schema && selected.kind === kind && selected.name === object.name;
                     const title = `${schema}.${object.name}${object.parent ? ` on ${object.parent}` : ""}`;
-                    return (
+                    const browse = (
                       <button type="button" className="pg-schema-item" key={object.name} title={title}
                         aria-current={active || undefined} disabled={disabled} onClick={() => onOpen(object)}>
                         <Icon size={14} /><span>{object.name}</span>
                       </button>
                     );
+                    if (kind === "index") return browse;
+                    const node = structure.node(object);
+                    return <div key={object.name}>
+                      <div className="relation-row">
+                        <button className="relation-toggle" aria-expanded={node.expanded}
+                          aria-label={(node.expanded ? "Collapse" : "Expand") + " structure of " + title} onClick={node.toggle}>
+                          <ChevronRight size={14}/>
+                        </button>
+                        {browse}
+                        <button className="structure-button" aria-haspopup="dialog"
+                          title={"View structure of " + title} aria-label={"View structure of " + title}
+                          onClick={() => node.inspect("columns")}><TableProperties size={15}/></button>
+                      </div>
+                      {node.expanded && <RelationBranches state={node.state} reload={node.reload} inspect={node.inspect}/>}
+                    </div>;
                   })}
                 </div>
               );
@@ -89,5 +108,6 @@ export function SchemaTree({ objects, filter, onOpen, selected, disabled }: Prop
         );
       })}
     </nav>
+    {structure.dialog && <RelationDialog {...structure.dialog}/>}</>
   );
 }

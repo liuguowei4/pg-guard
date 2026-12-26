@@ -155,7 +155,7 @@ export function Workbench({profile, objects, object, clearObject, sql, setSql, b
         </button>}
       </header>
       <div className="editor-region">
-        <SqlEditor inputRef={editor} value={sql} objects={objects} onSelection={setSelection}
+        <SqlEditor inputRef={editor} value={sql} objects={objects} profileId={id} onSelection={setSelection}
           onChange={setSql} onRun={() => void execute(null)} disabled={busy || !!review}/>
       </div>
     </section>

@@ -16,6 +16,7 @@ fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
         run_query,
         cancel_query,
         list_objects,
+        describe_relation,
         browse_table,
         preview_diff,
         apply_diff,
@@ -26,6 +27,7 @@ fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
 
 fn main() {
     register(tauri::Builder::default())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let dir = app.path().app_local_data_dir()?;
             std::fs::create_dir_all(&dir)?;

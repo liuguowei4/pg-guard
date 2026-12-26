@@ -15,6 +15,36 @@ export interface Profile {
 }
 export interface Table { schema: string; name: string }
 export interface DbObject extends Table { kind: "table" | "view" | "index"; parent: string | null }
+export interface ColumnInfo {
+  name: string;
+  dataType: string;
+  notNull: boolean;
+  defaultExpression: string | null;
+  identity: "ALWAYS" | "BY DEFAULT" | null;
+  generated: boolean;
+  comment: string | null;
+}
+export interface IndexInfo {
+  name: string;
+  method: string;
+  primary: boolean;
+  unique: boolean;
+  valid: boolean;
+  definition: string;
+}
+export interface ConstraintInfo {
+  name: string;
+  kind: string;
+  definition: string;
+  validated: boolean;
+}
+export interface RelationDetails {
+  comment: string | null;
+  columns: ColumnInfo[];
+  primaryKey: string[];
+  indexes: IndexInfo[];
+  constraints: ConstraintInfo[];
+}
 export interface QueryResult {
   columns: string[];
   rows: (string | null)[][];
