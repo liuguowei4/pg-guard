@@ -16,13 +16,14 @@
 <p align="center">
   PG Guard is a local-first PostgreSQL desktop client. No cloud account or telemetry.<br>
   Prod starts read-only. <a href="#sql-guard">SQL guard</a> flags risky statements. <a href="#draft-diff">Draft Diff</a> previews edits and SQL before commit.<br>
-  Watch v0.2.0 in action with <a href="#explore-a-schema">schema inspection</a> and <a href="#column-completion">SQL column completion</a>.
+  New in v0.3.0 · <a href="#impact-estimates-and-rollback">Estimate affected rows and roll back uncommitted changes</a>.<br>
+  Watch <a href="#explore-a-schema">schema inspection</a> and <a href="#column-completion">SQL column completion</a> in action.
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.2.0/PG-Guard-0.2.0-windows-x64.zip">Download for Windows x64 (ZIP)</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.2.0/PG-Guard-0.2.0-windows-x64.zip.sha256">SHA256 checksum</a>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.2.0">v0.2.0 pre-release notes</a>
+  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip">Download for Windows x64 (ZIP)</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip.sha256">SHA256 checksum</a>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.3.0">v0.3.0 pre-release notes</a>
 </p>
 
 <details>
@@ -31,7 +32,7 @@
 This unsigned preview requires the Microsoft Edge WebView2 Runtime. Download the ZIP and its checksum, then open PowerShell in the download folder.
 
 ```powershell
-Get-FileHash .\PG-Guard-0.2.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\PG-Guard-0.3.0-windows-x64.zip -Algorithm SHA256
 ```
 
 Compare the hash with the value in the `.sha256` file, ignoring letter case. If they match, extract the ZIP and run `pg-guard.exe`.
@@ -159,8 +160,6 @@ Click the structure icon to the right of a table or view to open the full inspec
 - Results from arbitrary SQL, views, and tables without a supported primary key are read-only grids. Ordinary tables without inheritance children support single or composite keys. Generated, identity, key and non-writable columns are protected. The server rechecks the key, writable columns and old values of modified cells. It binds parameters and requires exactly one row per UPDATE. A conflict rolls back the batch. Verify database state before retrying an interrupted commit or unconfirmed cancellation.
 
 ### Impact estimates and rollback
-
-**Unreleased.** [Run from source](#development) to try these features. The v0.2.0 download predates them.
 
 **Estimated impact** shows candidate rows for flagged statements on a writable connection. PG Guard uses read-only `EXPLAIN` without `ANALYZE` for `UPDATE`, `DELETE` and `MERGE`, including the write inside [plain EXPLAIN](#sql-guard). For `TRUNCATE` and `DROP TABLE`, it uses catalog statistics only for a single ordinary table without children or `CASCADE`. Offline **Check SQL** only parses the batch.
 

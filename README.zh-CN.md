@@ -16,13 +16,14 @@
 <p align="center">
   PG Guard 是本地优先的 PostgreSQL 桌面客户端，无需云账号，不采集遥测数据。<br>
   生产连接默认只读。<a href="#sql-护栏">SQL 护栏</a>标出高危语句，<a href="#draft-diff">Draft Diff</a> 让你在提交前核对新旧值和生成的 SQL。<br>
-  观看 v0.2.0 实录，了解如何<a href="#浏览数据库结构">浏览表结构</a>和<a href="#字段补全">自动补全 SQL 字段</a>。
+  v0.3.0 新增<a href="#影响行数预估与回滚">危险操作影响行数预估与事务回滚</a>。<br>
+  观看实录，了解如何<a href="#浏览数据库结构">浏览表结构</a>和<a href="#字段补全">自动补全 SQL 字段</a>。
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.2.0/PG-Guard-0.2.0-windows-x64.zip">下载 Windows x64 版（ZIP）</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.2.0/PG-Guard-0.2.0-windows-x64.zip.sha256">SHA256 校验文件</a>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.2.0">v0.2.0 预发布说明</a>
+  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip">下载 Windows x64 版（ZIP）</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip.sha256">SHA256 校验文件</a>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.3.0">v0.3.0 预发布说明</a>
 </p>
 
 <details>
@@ -31,7 +32,7 @@
 此预览版尚未进行代码签名，运行需要 Microsoft Edge WebView2 Runtime。下载 ZIP 和校验文件后，在下载目录中打开 PowerShell，运行以下命令。
 
 ```powershell
-Get-FileHash .\PG-Guard-0.2.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\PG-Guard-0.3.0-windows-x64.zip -Algorithm SHA256
 ```
 
 将输出的哈希值与 `.sha256` 文件中的值进行比对，字母大小写不影响结果。确认一致后解压 ZIP，运行 `pg-guard.exe`。
@@ -159,8 +160,6 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 - 任意 SQL 的结果、视图、无可用主键的表在网格中只读。支持编辑带单列或复合主键且没有继承子表的普通基表。主键、生成列、标识列及无写权限的列不可编辑。提交时重新检查主键、写权限和被修改单元格的原值。UPDATE 使用参数绑定，每条必须恰好影响一行，冲突时整批回滚。提交期间断线或取消结果未知时，应先核对数据库状态再重试。
 
 ### 影响行数预估与回滚
-
-**尚未发布。** 请[从源码启动](#开发)体验以下功能。v0.2.0 下载版尚未包含这两项功能。
 
 在可写连接上，护栏弹窗的 **Estimated impact** 会显示每条高危语句预计影响的行数。对于 `UPDATE`、`DELETE` 和 `MERGE`，包括[普通 EXPLAIN](#sql-护栏) 中的写入，护栏会在只读事务中运行不带 `ANALYZE` 的 `EXPLAIN`。对于 `TRUNCATE` 和 `DROP TABLE`，仅当目标是一张没有子表的普通表且未指定 `CASCADE` 时，护栏才会读取系统目录统计信息。离线 **Check SQL** 只做语法解析。
 

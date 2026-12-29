@@ -46,14 +46,14 @@
     <section class="hero">
       <div class="wrap intro">
         <div class="message">
-          <a class="release" href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.2.0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#tag"/></svg>v0.2.0 预发布版</a>
+          <a class="release" href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.3.0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#tag"/></svg>v0.3.0 预发布版</a>
           <h1>为 PostgreSQL<br><span>加上生产护栏</span></h1>
           <p>本地优先的 PostgreSQL 桌面客户端。SQL 护栏在执行前标出高危语句，Draft Diff 让你在提交前看清每一处修改。</p>
           <div class="actions">
-            <a class="button primary" href="https://github.com/liuguowei4/pg-guard/releases/download/v0.2.0/PG-Guard-0.2.0-windows-x64.zip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#windows"/></svg>下载 Windows 版</a>
+            <a class="button primary" href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#windows"/></svg>下载 Windows 版</a>
             <a href="#demos" class="button secondary"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#play"/></svg>观看演示</a>
           </div>
-          <div class="spec">Windows x64 <span>·</span> ZIP <span>·</span> 6.3 MiB <span>·</span> <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.2.0/PG-Guard-0.2.0-windows-x64.zip.sha256">SHA256 校验文件</a></div>
+          <div class="spec">Windows x64 <span>·</span> ZIP <span>·</span> 6.1 MiB <span>·</span> <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip.sha256">SHA256 校验文件</a></div>
           <div class="workflow-badges" role="group" aria-label="GitHub Actions 工作流状态">
             <a href="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml">
               <img src="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml/badge.svg?branch=main" height="20" alt="Windows 回归测试" referrerpolicy="no-referrer">
@@ -76,7 +76,7 @@
       </div>
       <div class="feature">
         <div class="symbol"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#shield"/></svg></div>
-        <div><h2>SQL 护栏</h2><p>生产连接默认只读。执行前先核对高危语句和目标连接。</p></div>
+        <div><h2>SQL 护栏</h2><p>生产连接默认只读。先预估影响行数，再用事务核对结果，选择提交或回滚。</p></div>
       </div>
       <div class="feature">
         <div class="symbol"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#diff"/></svg></div>
@@ -142,15 +142,15 @@
     <section id="install" class="wrap install" aria-labelledby="install-title">
       <div>
         <h2 id="install-title">下载 PG Guard</h2>
-        <p>Windows x64 · v0.2.0 预发布版</p>
-        <div class="actions"><a class="button primary" href="https://github.com/liuguowei4/pg-guard/releases/download/v0.2.0/PG-Guard-0.2.0-windows-x64.zip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#windows"/></svg>下载 Windows 版</a></div>
-        <div class="links"><a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.2.0">发布说明</a><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.2.0/PG-Guard-0.2.0-windows-x64.zip.sha256">SHA256 校验文件</a></div>
+        <p>Windows x64 · v0.3.0 预发布版</p>
+        <div class="actions"><a class="button primary" href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#windows"/></svg>下载 Windows 版</a></div>
+        <div class="links"><a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.3.0">发布说明</a><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip.sha256">SHA256 校验文件</a></div>
       </div>
       <div class="instructions">
         <h3>在 Windows 上安装</h3>
         <p>此预览版尚未签名，运行需要 Microsoft Edge WebView2 Runtime。下载 ZIP 和校验文件，在下载目录中打开 PowerShell，执行以下命令。</p>
         <div class="command">
-          <code>Get-FileHash .\PG-Guard-0.2.0-windows-x64.zip -Algorithm SHA256</code>
+          <code>Get-FileHash .\PG-Guard-0.3.0-windows-x64.zip -Algorithm SHA256</code>
           <button type="button" class="copy" title="复制命令" aria-label="复制命令"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#copy"/></svg></button>
           <span role="status"></span>
         </div>
