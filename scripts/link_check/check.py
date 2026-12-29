@@ -65,14 +65,15 @@ def inspect_gif(url):
     return sha256(data).digest()
 
 
-def verify_page(markup, base, tag, *, website=False, compare=True, suffix=""):
-    for url in check_page(markup, base, tag, website=website):
+def verify_page(markup, base, tag, *, website=False, release=False, compare=True, suffix=""):
+    urls = check_page(markup, base, tag, website=website, release=release)
+    for url in urls:
         digest = inspect_gif(url + suffix)
         if compare:
             path = ROOT / "docs/images" / url.rsplit("/", 1)[1]
             if digest != sha256(path.read_bytes()).digest():
                 raise ValueError(f"GIF differs from checkout: {url}")
-    return f"4 animated GIFs and all {tag} ZIP and SHA256 links verified"
+    return f"{len(urls)} animated GIFs and all {tag} ZIP and SHA256 links verified"
 
 
 def verify_site(path, tag, published_branch):
@@ -130,7 +131,7 @@ def main():
     # The release may intentionally pin recordings from an earlier commit.
     release_url = GITHUB + "releases/tag/" + tag
     run("Release notes", lambda: verify_page(
-        fetch(release_url).decode(), release_url, tag, compare=False))
+        fetch(release_url).decode(), release_url, tag, release=True, compare=False))
     run("Windows x64", lambda: verify_windows(release, fetch))
     for path in ("", "zh/"):
         run(SITE + path, lambda: verify_site(path, tag, publish))

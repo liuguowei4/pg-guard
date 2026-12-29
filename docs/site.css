@@ -214,8 +214,8 @@ footer { border-top: 1px solid var(--line); }
   .button { padding-inline: 1.08rem; }
   .tour-layout, .install { gap: 4%; grid-template-columns: minmax(0, 38fr) minmax(0, 58fr); }
 }
-@media (min-width: 680px) and (max-width: 920px) {
-  .tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (min-width: 560px) and (max-width: 920px) {
+  .tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 920px) {
   :root { --bar: 66px; }

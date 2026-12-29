@@ -5,12 +5,17 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 from assets import download_urls
-from check import GITHUB, ROOT, select_release, verify_site
+from check import GITHUB, ROOT, select_release, verify_page, verify_site
 from pages import DEMOS, SITE, check_page, frame_count
+
+
+def download_links(tag):
+    return "".join(f'<a href="{url}"></a>' for url in download_urls(tag))
+
 
 TAG = "v3.0.0-beta.2"
 BASE = GITHUB + "raw/abc123/"
-LINKS = "".join(f'<a href="{url}"></a>' for url in download_urls(TAG))
+LINKS = download_links(TAG)
 IMAGES = "".join(f'<img src="docs/images/{name}">' for name in DEMOS.values())
 
 
@@ -57,8 +62,34 @@ class PageTests(unittest.TestCase):
         raw = "https://raw.githubusercontent.com/liuguowei4/pg-guard/123456/"
         for prefix, doc in [("", BASE), (raw, GITHUB + "releases/tag/" + TAG)]:
             markup = LINKS + IMAGES.replace("docs/", prefix + "docs/")
-            self.assertEqual(check_page(markup, doc, TAG),
+            self.assertEqual(check_page(markup, doc, TAG, release=bool(prefix)),
                              [(prefix or BASE) + "docs/images/" + name for name in DEMOS.values()])
+
+    @patch("check.inspect_gif")
+    def test_earlier_release_notes_can_add_both_safety_demos_together(self, inspect):
+        raw = "https://raw.githubusercontent.com/liuguowei4/pg-guard/abc123/docs/images/"
+        old = "".join(f'<img src="{raw}{name}.gif">' for name in
+                      ("sql-guard", "draft-diff", "schema-explorer", "column-completion"))
+        impact = f'<img src="{raw}impact-estimate.gif">'
+        rollback = f'<img src="{raw}transaction-rollback.gif">'
+        tag = "v0.3.0"
+        notes = download_links(tag) + old
+        release = GITHUB + "releases/tag/" + tag
+        for markup, count in [(notes, 4), (notes + impact + rollback, 6)]:
+            summary = verify_page(markup, release, tag, release=True, compare=False)
+            self.assertIn(f"{count} animated GIFs", summary)
+            self.assertEqual(inspect.call_count, count)
+            inspect.reset_mock()
+        for bad in (notes + impact, notes + rollback, notes + impact * 2,
+                    notes + impact + rollback * 2, notes.replace("draft-diff", "sql-guard"),
+                    notes + impact + rollback.replace(raw, "https://example.com/")):
+            with self.subTest(markup=bad), self.assertRaises(ValueError):
+                check_page(bad, release, tag, release=True)
+        # Neither the current README nor a newer release can omit both demos.
+        with self.assertRaises(ValueError):
+            check_page(notes, BASE, tag)
+        with self.assertRaises(ValueError):
+            check_page(LINKS + old, GITHUB + "releases/tag/" + TAG, TAG, release=True)
 
     def test_no_missing_duplicate_external_or_stale_links(self):
         for markup in [IMAGES, LINKS, LINKS + IMAGES.replace("sql-guard", "draft-diff"),
@@ -71,9 +102,12 @@ class PageTests(unittest.TestCase):
         for path in ("", "zh/"):
             markup = (ROOT / "docs" / path / "index.html").read_text("utf-8")
             tag = markup.split("/releases/download/")[1].split("/")[0]
-            self.assertEqual(len(check_page(markup, SITE + path, tag, website=True)), 4)
+            self.assertEqual(len(check_page(markup, SITE + path, tag, website=True)), 6)
             for bad in [markup.replace('id="demo-guard"', 'id="demo-draft"'),
                         markup.replace("schema-explorer.gif", "wrong.gif", 1),
+                        markup.replace('id="demo-impact"', 'id="demo-rollback"'),
+                        markup.replace("transaction-rollback.gif", "impact-estimate.gif", 1),
+                        markup + '<img id="demo-impact" data-gif="/pg-guard/images/impact-estimate.gif">',
                         markup.replace(".zip.sha256", ".zip", 1)]:
                 with self.assertRaises(ValueError):
                     check_page(bad, SITE + path, tag, website=True)

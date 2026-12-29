@@ -21,6 +21,12 @@
   <symbol id="shield" viewBox="0 0 24 24">
     <path d="m12 2 8 3v6c0 5-3.5 8.5-8 11-4.5-2.5-8-6-8-11V5Z"/><path d="m8.4 11.7 2.4 2.4 4.8-5"/>
   </symbol>
+  <symbol id="impact" viewBox="0 0 24 24">
+    <path d="M3 3v16a2 2 0 0 0 2 2h16M8 16V9m5 7V4m5 12v-5"/>
+  </symbol>
+  <symbol id="rollback" viewBox="0 0 24 24">
+    <path d="M9 3 3 9l6 6M3 9h12a6 6 0 0 1 0 12H9"/>
+  </symbol>
   <symbol id="diff" viewBox="0 0 24 24">
     <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-7-7Zm0 0v6a1 1 0 0 0 1 1h6M8 9h4m-2-2v4m-2 5h7"/>
   </symbol>

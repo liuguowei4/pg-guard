@@ -161,11 +161,27 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 
 ### 影响行数预估与回滚
 
+#### 执行前预估影响行数
+
+这段 Local 实录里，`UPDATE` 少了 `WHERE` 条件，会把所有商品的库存都清零。护栏预估会影响 **6 行**。点击 **Cancel** 后重新打开商品表，6 件商品的库存都没有变化。
+
+![护栏拦截没有 WHERE 的 UPDATE，显示预估影响 6 行，点击 Cancel 取消更新](docs/images/impact-estimate.gif)
+
+[查看护栏弹窗截图](docs/images/impact-estimate.jpg) · [在官网观看](https://liuguowei4.github.io/pg-guard/zh/?demo=impact#demos)
+
 在可写连接上，护栏弹窗的 **Estimated impact** 会显示每条高危语句预计影响的行数。对于 `UPDATE`、`DELETE` 和 `MERGE`，包括[普通 EXPLAIN](#sql-护栏) 中的写入，护栏会在只读事务中运行不带 `ANALYZE` 的 `EXPLAIN`。对于 `TRUNCATE` 和 `DROP TABLE`，仅当目标是一张没有子表的普通表且未指定 `CASCADE` 时，护栏才会读取系统目录统计信息。离线 **Check SQL** 只做语法解析。
 
 统计信息可能过时，预估也可能遗漏同批前序语句、触发器和级联操作的影响。每批最多预估 16 条符合条件的语句，总时限为 3 秒。缺少统计信息、权限不足、不支持的语句或超时等情况会显示 **Estimate unavailable**，表示行数未知。即使预估为零，护栏仍会要求确认。
 
-**想先核对实际结果再提交**，可在可写连接的编辑器或护栏弹窗里选择 **Run in transaction**。此模式支持查询、常见写入和部分 DDL。批次中若包含不支持的语句或 `BEGIN`、`COMMIT` 等显式事务命令，PG Guard 会拒绝执行。
+#### 回滚一次库存修改
+
+在可写连接的编辑器或护栏弹窗里选择 **Run in transaction**。实录中，事务尚未提交时，`RETURNING` 显示库存为 **85**。点击 **Roll back** 后重新打开商品表，库存仍为原来的 **86**。
+
+![1 号商品的原始库存为 86，事务内更新后返回 85，回滚并重新打开表后显示 86](docs/images/transaction-rollback.gif)
+
+[查看未提交的查询结果截图](docs/images/transaction-rollback.jpg) · [在官网观看](https://liuguowei4.github.io/pg-guard/zh/?demo=rollback#demos)
+
+此模式支持查询、常见写入和部分 DDL。批次中若包含不支持的语句或 `BEGIN`、`COMMIT` 等显式事务命令，PG Guard 会拒绝执行。
 
 执行成功后，状态会显示为 **Uncommitted**。此时事务可能仍持有锁，请查看 **Results**，在 **120 秒**内选择 **Roll back** 或 **Commit… → Confirm commit**。执行出错、取消执行或等待确认超时都会回滚整批 SQL。回滚无法撤销已提交的修改、序列递增或外部副作用。Draft Diff 仍在点击 **Confirm & commit** 后直接提交。
 
@@ -174,7 +190,7 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 ```sql
 UPDATE public.products SET stock = stock - 1
 WHERE product_id = 1 AND stock = 86
-RETURNING product_id, stock;
+RETURNING product_id, product_name, stock;
 ```
 
 结果中库存为 `85`。点击 **Roll back**，从 **Explorer** 重新打开 `public.products`，确认库存仍为 `86`。
@@ -264,7 +280,7 @@ npm run tauri dev
 
 [演示与下载检查](https://github.com/liuguowei4/pg-guard/actions/workflows/links.yml)会在每次推送、发布正式版或预发布版时运行。推送时检查最近公开发布的版本，包含预发布版。发布时检查本次发布的标签。修改发布说明或替换附件后，可以在 `main` 分支点击 **Run workflow** 重新检查。
 
-工作流检查中英文 README、双语官网和公开发布页中的四段 GIF 及 Windows x64 下载链接。它会用 Chrome 逐个打开官网演示，核对 ZIP 与 SHA256 文件并逐项读取压缩包，不会运行客户端。发版时请同步更新各页面的下载链接。
+工作流检查中英文 README 和官网每页的 6 段 GIF、发布说明中对应版本的演示，以及各页面的 Windows x64 下载链接。它会用 Chrome 打开两种语言共 12 个演示标签，核对 ZIP 与 SHA256 文件并逐项读取压缩包，不会运行客户端。发版时请同步更新各页面的下载链接。
 
 使用 Python 3.12 在虚拟环境中安装检查依赖后，即可离线运行检查脚本的测试。
 

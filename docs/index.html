@@ -90,6 +90,8 @@
           <h2 id="tour-title">See it in action</h2>
           <div class="tabs" role="tablist" aria-label="Choose a demo">
             <button type="button" role="tab" id="tab-guard" aria-controls="panel-guard" aria-selected="true" tabindex="0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#shield"/></svg>SQL guard</button>
+            <button type="button" role="tab" id="tab-impact" aria-controls="panel-impact" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#impact"/></svg>Impact estimate</button>
+            <button type="button" role="tab" id="tab-rollback" aria-controls="panel-rollback" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#rollback"/></svg>Rollback</button>
             <button type="button" role="tab" id="tab-draft" aria-controls="panel-draft" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#diff"/></svg>Draft Diff</button>
             <button type="button" role="tab" id="tab-schema" aria-controls="panel-schema" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#schema"/></svg>Schema</button>
             <button type="button" role="tab" id="tab-completion" aria-controls="panel-completion" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#completion"/></svg>Autocomplete</button>
@@ -98,6 +100,16 @@
             <h3>Catch a missing WHERE</h3>
             <p>The <code>WHERE</code> clause only filters the first query. PG Guard flags the second statement, an unfiltered <code>UPDATE</code> inside <code>EXPLAIN</code>. Choose <strong>Cancel</strong> to stop both before they run.</p>
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#sql-guard">Try the example</a>
+          </div>
+          <div id="panel-impact" role="tabpanel" aria-labelledby="tab-impact" tabindex="0" hidden>
+            <h3>How many rows could change?</h3>
+            <p>This <code>UPDATE</code> has no <code>WHERE</code> clause. It would set every product’s stock to zero. The guard estimates <strong>6 rows</strong> in this demo. Choose <strong>Cancel</strong> to leave the stock unchanged.</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#estimate-the-impact-before-running-sql">How estimates work</a>
+          </div>
+          <div id="panel-rollback" role="tabpanel" aria-labelledby="tab-rollback" tabindex="0" hidden>
+            <h3>Roll back a stock change</h3>
+            <p>Choose <strong>Run in transaction</strong> and reduce the stock for product 1 from <code>86</code> to <code>85</code>. While the change is <strong>Uncommitted</strong>, click <strong>Roll back</strong>. Check the stock again to see that it’s still <code>86</code>.</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#roll-back-a-stock-change">Try a rollback</a>
           </div>
           <div id="panel-draft" role="tabpanel" aria-labelledby="tab-draft" tabindex="0" hidden>
             <h3>Review the price change</h3>
@@ -115,12 +127,14 @@
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#column-completion">Try column completion</a>
           </div>
           <noscript>
-            <p>View recordings &nbsp; <a href="./images/sql-guard.gif">SQL guard</a> · <a href="./images/draft-diff.gif">Draft Diff</a> · <a href="./images/schema-explorer.gif">Schema</a> · <a href="./images/column-completion.gif">Autocomplete</a></p>
+            <p>View recordings &nbsp; <a href="./images/sql-guard.gif">SQL guard</a> · <a href="./images/impact-estimate.gif">Impact estimate</a> · <a href="./images/transaction-rollback.gif">Rollback</a> · <a href="./images/draft-diff.gif">Draft Diff</a> · <a href="./images/schema-explorer.gif">Schema</a> · <a href="./images/column-completion.gif">Autocomplete</a></p>
           </noscript>
         </div>
         <div class="media-slot">
           <figure class="screen">
             <img id="demo-guard" src="./images/sql-review.jpg" data-gif="./images/sql-guard.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL guard flags statement 2 because the UPDATE inside EXPLAIN has no WHERE clause.">
+            <img id="demo-impact" src="./images/impact-estimate.jpg" data-gif="./images/impact-estimate.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL guard estimates how many rows an unfiltered UPDATE would affect in public.products." hidden>
+            <img id="demo-rollback" src="./images/transaction-rollback.jpg" data-gif="./images/transaction-rollback.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="The transaction shows 85 units of stock for product 1. After rollback, the stock is still 86." hidden>
             <img id="demo-draft" src="./images/draft-diff.jpg" data-gif="./images/draft-diff.gif" data-duration="15" loading="lazy" width="1040" height="688" alt="Draft Diff compares 39.90 with 34.90 and previews the UPDATE for product 1." hidden>
             <img id="demo-schema" src="./images/schema-explorer.jpg" data-gif="./images/schema-explorer.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="The public.orders inspector shows column types, indexes and the foreign key to products." hidden>
             <img id="demo-completion" src="./images/column-completion.jpg" data-gif="./images/column-completion.gif" data-duration="12" loading="lazy" width="1040" height="688" alt="Column suggestions for products and the item and price aliases in the catalog CTE." hidden>

@@ -13,10 +13,13 @@ from assets import download_urls
 SITE = "https://liuguowei4.github.io/pg-guard/"
 DEMOS = {
     "guard": "sql-guard.gif",
+    "impact": "impact-estimate.gif",
+    "rollback": "transaction-rollback.gif",
     "draft": "draft-diff.gif",
     "schema": "schema-explorer.gif",
     "completion": "column-completion.gif",
 }
+EARLIER_DEMOS = [DEMOS[key] for key in ("guard", "draft", "schema", "completion")]
 
 
 class Page(HTMLParser):
@@ -35,7 +38,7 @@ class Page(HTMLParser):
             self.images.append(attr)
 
 
-def check_page(markup, base, tag, *, website=False):
+def check_page(markup, base, tag, *, website=False, release=False):
     """Return the actual GIF URLs only after validating every link and its target."""
     page = Page(markup)
     downloads = [href for href in page.links
@@ -45,22 +48,26 @@ def check_page(markup, base, tag, *, website=False):
         raise ValueError(f"Expected {expected}, found {downloads}")
 
     if website:
-        gifs = {img.get("id"): urljoin(base, img["data-gif"])
-                for img in page.images if img.get("data-gif")}
+        gifs = [(img.get("id"), urljoin(base, img["data-gif"]))
+                for img in page.images if "data-gif" in img]
         expected = {"demo-" + key: SITE + "images/" + name for key, name in DEMOS.items()}
-        for key, url in expected.items():
-            if gifs.get(key) != url:
-                raise ValueError(f"{key} should load {url}, found {gifs.get(key)}")
+        if Counter(gifs) != Counter(expected.items()):
+            raise ValueError(f"Expected demo images {expected}, found {gifs}")
         fallback = [urljoin(base, href) for href in page.links if href.endswith(".gif")]
         if Counter(fallback) != Counter(expected.values()):
             raise ValueError(f"Incorrect fallback GIF links: {fallback}")
-        return [gifs[key] for key in expected]
+        return list(expected.values())
 
     urls = [urljoin(base, img["src"]) for img in page.images
             if img.get("src") and urlsplit(img["src"]).path.endswith(".gif")]
     names = [urlsplit(url).path.rsplit("/", 1)[-1] for url in urls]
-    if Counter(names) != Counter(DEMOS.values()):
-        raise ValueError(f"Expected {list(DEMOS.values())}, found {names}")
+    # These release notes predate the two safety recordings. They may be
+    # updated together, but a partial set or a duplicate is always an error.
+    expected_sets = [list(DEMOS.values())]
+    if release and tag in {"v0.2.0", "v0.3.0"}:
+        expected_sets.append(EARLIER_DEMOS)
+    if not any(Counter(names) == Counter(group) for group in expected_sets):
+        raise ValueError(f"Expected one of {expected_sets}, found {names}")
     for url in urls:
         if not re.fullmatch(
             r"https://(?:github\.com/liuguowei4/pg-guard/raw|raw\.githubusercontent\.com/liuguowei4/pg-guard)"

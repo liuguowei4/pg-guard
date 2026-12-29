@@ -161,11 +161,27 @@ Click the structure icon to the right of a table or view to open the full inspec
 
 ### Impact estimates and rollback
 
+#### Estimate the impact before running SQL
+
+In this Local demo, an `UPDATE` without a `WHERE` clause would set every product's stock to zero. The guard estimates **6 rows**. Choosing **Cancel** leaves all six stock levels unchanged.
+
+![PG Guard flags an unfiltered UPDATE, estimates six rows and cancels the update before it runs](docs/images/impact-estimate.gif)
+
+[View the guard dialog as a still image](docs/images/impact-estimate.jpg) · [Watch on the website](https://liuguowei4.github.io/pg-guard/?demo=impact#demos)
+
 **Estimated impact** shows candidate rows for flagged statements on a writable connection. PG Guard uses read-only `EXPLAIN` without `ANALYZE` for `UPDATE`, `DELETE` and `MERGE`, including the write inside [plain EXPLAIN](#sql-guard). For `TRUNCATE` and `DROP TABLE`, it uses catalog statistics only for a single ordinary table without children or `CASCADE`. Offline **Check SQL** only parses the batch.
 
 Estimates can miss changes from earlier statements, triggers or cascades. Stale statistics can skew the count. PG Guard checks up to 16 eligible statements within three seconds. **Estimate unavailable** means the count is unknown, for example due to missing statistics, insufficient privileges, unsupported SQL or a timeout. The guard still requires confirmation even for an estimate of zero.
 
-**To review actual results before committing**, choose **Run in transaction** in the editor or the guard dialog on a writable connection. This option supports queries, common writes and selected DDL. PG Guard rejects unsupported batches and explicit transaction commands such as `BEGIN` and `COMMIT` in this mode.
+#### Roll back a stock change
+
+Choose **Run in transaction** in the editor or the guard dialog on a writable connection. In the recording, `RETURNING` shows **85** units while the transaction is open. After **Roll back**, reopening the table shows the original **86**.
+
+![Product 1 starts with 86 units. The uncommitted update returns 85. After rollback, Explorer shows 86 again.](docs/images/transaction-rollback.gif)
+
+[View the uncommitted result as a still image](docs/images/transaction-rollback.jpg) · [Watch on the website](https://liuguowei4.github.io/pg-guard/?demo=rollback#demos)
+
+This option supports queries, common writes and selected DDL. PG Guard rejects unsupported batches and explicit transaction commands such as `BEGIN` and `COMMIT` in this mode.
 
 After execution, check **Results** while the batch is **Uncommitted**. Locks can remain held. Choose **Roll back** or **Commit… → Confirm commit** within **120 seconds**. PG Guard rolls back the batch on execution error, cancellation or timeout. Rollback cannot undo a completed commit, sequence advances or external side effects. Draft Diff still commits directly on **Confirm & commit**.
 
@@ -174,7 +190,7 @@ After execution, check **Results** while the batch is **Uncommitted**. Locks can
 ```sql
 UPDATE public.products SET stock = stock - 1
 WHERE product_id = 1 AND stock = 86
-RETURNING product_id, stock;
+RETURNING product_id, product_name, stock;
 ```
 
 The result shows `85`. Choose **Roll back** and reopen `public.products` in **Explorer** to verify that stock is still `86`.
@@ -264,7 +280,7 @@ Use `npm run tauri build -- --no-bundle` to build a standalone executable or `np
 
 [Check demos and downloads](https://github.com/liuguowei4/pg-guard/actions/workflows/links.yml) runs on every push and when a release or pre-release is published. A push checks the most recently published version, including pre-releases. A publication checks the event's tag. Use **Run workflow** on `main` to recheck after editing release notes or replacing an asset.
 
-The workflow checks all four GIFs and the Windows x64 download links in both READMEs, both live websites and the public release notes. It opens each demo in Chrome, verifies the ZIP against its SHA256 file and reads every archive entry without running the app. Keep the download links in sync with the published version.
+The workflow checks six GIFs in each README and each language of the live site, plus the demos included in the release notes. It opens all 12 demo tabs in Chrome, checks the Windows x64 links, verifies the ZIP against its SHA256 file and reads every archive entry without running the app. Keep the download links in sync with the published version.
 
 Run the checker tests offline with Python 3.12 after installing the check dependencies in a virtual environment.
 

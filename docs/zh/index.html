@@ -90,6 +90,8 @@
           <h2 id="tour-title">实际操作演示</h2>
           <div class="tabs" role="tablist" aria-label="选择演示">
             <button type="button" role="tab" id="tab-guard" aria-controls="panel-guard" aria-selected="true" tabindex="0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#shield"/></svg>SQL 护栏</button>
+            <button type="button" role="tab" id="tab-impact" aria-controls="panel-impact" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#impact"/></svg>影响行数预估</button>
+            <button type="button" role="tab" id="tab-rollback" aria-controls="panel-rollback" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#rollback"/></svg>事务回滚</button>
             <button type="button" role="tab" id="tab-draft" aria-controls="panel-draft" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#diff"/></svg>Draft Diff</button>
             <button type="button" role="tab" id="tab-schema" aria-controls="panel-schema" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#schema"/></svg>表结构</button>
             <button type="button" role="tab" id="tab-completion" aria-controls="panel-completion" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#completion"/></svg>字段补全</button>
@@ -98,6 +100,16 @@
             <h3>发现漏写的 WHERE</h3>
             <p>第一条查询的 <code>WHERE</code> 只对它自身生效。护栏会标出第 2 条语句，因为 <code>EXPLAIN</code> 中的 <code>UPDATE</code> 没有限定范围。选择 <strong>Cancel</strong>，两条语句都不会执行。</p>
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#sql-护栏">查看示例步骤</a>
+          </div>
+          <div id="panel-impact" role="tabpanel" aria-labelledby="tab-impact" tabindex="0" hidden>
+            <h3>这条语句可能影响多少行？</h3>
+            <p>这条 <code>UPDATE</code> 没有 <code>WHERE</code> 条件，会把所有商品的库存清零。演示中，护栏预估会影响 <strong>6 行</strong>。点击 <strong>Cancel</strong> 取消更新，库存保持不变。</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#执行前预估影响行数">了解预估原理</a>
+          </div>
+          <div id="panel-rollback" role="tabpanel" aria-labelledby="tab-rollback" tabindex="0" hidden>
+            <h3>回滚一次库存修改</h3>
+            <p>选择 <strong>Run in transaction</strong>，把 1 号商品的库存从 <code>86</code> 减到 <code>85</code>。在 <strong>Uncommitted</strong> 状态下点击 <strong>Roll back</strong>，再查一次库存，确认仍为 <code>86</code>。</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#回滚一次库存修改">试一次回滚</a>
           </div>
           <div id="panel-draft" role="tabpanel" aria-labelledby="tab-draft" tabindex="0" hidden>
             <h3>核对改价 SQL</h3>
@@ -115,12 +127,14 @@
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#字段补全">试试字段补全</a>
           </div>
           <noscript>
-            <p>查看演示 &nbsp; <a href="../images/sql-guard.gif">SQL 护栏</a> · <a href="../images/draft-diff.gif">Draft Diff</a> · <a href="../images/schema-explorer.gif">表结构</a> · <a href="../images/column-completion.gif">字段补全</a></p>
+            <p>查看演示 &nbsp; <a href="../images/sql-guard.gif">SQL 护栏</a> · <a href="../images/impact-estimate.gif">影响行数预估</a> · <a href="../images/transaction-rollback.gif">事务回滚</a> · <a href="../images/draft-diff.gif">Draft Diff</a> · <a href="../images/schema-explorer.gif">表结构</a> · <a href="../images/column-completion.gif">字段补全</a></p>
           </noscript>
         </div>
         <div class="media-slot">
           <figure class="screen">
             <img id="demo-guard" src="../images/sql-review.jpg" data-gif="../images/sql-guard.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL 护栏标记第 2 条语句，EXPLAIN 里的 UPDATE 没有 WHERE 条件。">
+            <img id="demo-impact" src="../images/impact-estimate.jpg" data-gif="../images/impact-estimate.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL 护栏显示无 WHERE 条件的 UPDATE 在 public.products 中预计影响的行数。" hidden>
+            <img id="demo-rollback" src="../images/transaction-rollback.jpg" data-gif="../images/transaction-rollback.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="事务中 1 号商品的库存降至 85，回滚后再次查看，库存仍为 86。" hidden>
             <img id="demo-draft" src="../images/draft-diff.jpg" data-gif="../images/draft-diff.gif" data-duration="15" loading="lazy" width="1040" height="688" alt="Draft Diff 对比 39.90 和 34.90，预览 1 号商品的 UPDATE。" hidden>
             <img id="demo-schema" src="../images/schema-explorer.jpg" data-gif="../images/schema-explorer.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="查看 public.orders 的字段类型、索引和指向商品表的外键。" hidden>
             <img id="demo-completion" src="../images/column-completion.jpg" data-gif="../images/column-completion.gif" data-duration="12" loading="lazy" width="1040" height="688" alt="补全商品表的 unit_price 字段及 catalog 这个 CTE 输出的 item 和 price。" hidden>
