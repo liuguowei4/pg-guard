@@ -153,6 +153,13 @@ impl Drop for Session {
     }
 }
 
+impl Session {
+    pub(crate) async fn cancel(&self) {
+        let token = self.client.cancel_token();
+        let _ = timeout(Duration::from_secs(4), token.cancel_query(self.tls.clone())).await;
+    }
+}
+
 pub(crate) async fn connect(profile: &Profile, password: Option<&str>) -> Result<Session, String> {
     let tls =
         MakeTlsConnector::new(TlsConnector::new().map_err(|_| "Could not initialize system TLS")?);
@@ -353,7 +360,7 @@ impl Collector {
 
 /// Keep a single simple-query request so PostgreSQL controls statement boundaries
 /// and transactions. Drain past display limits to observe errors and COMMITs.
-async fn collect(client: &Client, sql: &str) -> Result<BatchResult, String> {
+pub(crate) async fn collect(client: &Client, sql: &str) -> Result<BatchResult, String> {
     let stream = client.simple_query_raw(sql).await.map_err(db_error)?;
     let mut collector = Collector::default();
     let error = stream

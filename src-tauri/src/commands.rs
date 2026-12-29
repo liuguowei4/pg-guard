@@ -1,10 +1,12 @@
+use crate::transactions::{Ticket, Transactions, REVIEW_TIME};
 use pg_core::{
     catalog::{self, RelationDetails},
     diff::{self, Edit},
     guard::{statement_commands, statement_ranges, Warning},
+    impact::{self, Estimate},
     policy::{Draft, Policy},
     postgres::{self, ErrorLocation, Object, QueryResult, Table},
-    HistoryEntry, HistorySource, Profile, Store,
+    transaction, HistoryEntry, HistorySource, Profile, Store,
 };
 use serde::Serialize;
 use std::sync::{Mutex, MutexGuard};
@@ -16,6 +18,7 @@ pub struct Desktop {
     store: Mutex<Store>,
     policy: Mutex<Policy>,
     running: Mutex<Option<CancellationToken>>,
+    transactions: Transactions,
 }
 
 impl Desktop {
@@ -30,6 +33,7 @@ impl Desktop {
             store: Mutex::new(store),
             policy: Mutex::default(),
             running: Mutex::default(),
+            transactions: Transactions::default(),
         }
     }
     fn db(&self) -> Result<MutexGuard<'_, Store>, String> {
@@ -60,6 +64,12 @@ impl Desktop {
     }
 
     fn begin(&self) -> Result<Running<'_>, String> {
+        let running = self.reserve()?;
+        self.transactions.ensure_idle()?;
+        Ok(running)
+    }
+
+    fn reserve(&self) -> Result<Running<'_>, String> {
         let mut active = self
             .running
             .lock()
@@ -197,6 +207,8 @@ fn locate_failure(
 pub enum Outcome {
     Complete {
         results: Vec<StatementResult>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        transaction: Option<Ticket>,
     },
     Failed {
         results: Vec<StatementResult>,
@@ -207,6 +219,9 @@ pub enum Outcome {
     Warning {
         warnings: Vec<Warning>,
         token: String,
+        estimates: Vec<Estimate>,
+        #[serde(rename = "canTransact")]
+        can_transact: bool,
     },
 }
 
@@ -217,40 +232,69 @@ pub async fn run_query(
     sql: String,
     token: Option<String>,
     record: bool,
+    transaction: Option<bool>,
 ) -> Result<Outcome, String> {
     let task = state.begin()?;
     let profile = state.db()?.profile(&id)?;
-    if let Some((warnings, token)) = state
+    let managed = transaction.unwrap_or(false);
+    let review = state
         .policy()?
-        .authorize(&profile, &sql, token.as_deref())?
-    {
-        return Ok(Outcome::Warning { warnings, token });
+        .authorize_run(&profile, &sql, token.as_deref(), managed)?;
+    if managed && !transaction::supported_batch(&sql) {
+        return Err("This batch cannot run in a managed transaction. Remove transaction controls or unsupported commands.".into());
+    }
+    if let Some((warnings, token)) = review {
+        let password = state.db()?.password(&profile);
+        let estimates = match password {
+            Ok(password) => {
+                impact::estimate(
+                    &profile,
+                    password.as_deref(),
+                    &sql,
+                    &warnings,
+                    task.cancel.clone(),
+                )
+                .await
+            }
+            Err(_) => impact::unavailable(&warnings),
+        };
+        if task.cancel.is_cancelled() {
+            return Err("Review cancelled. No statements executed.".into());
+        }
+        return Ok(Outcome::Warning {
+            warnings,
+            token,
+            estimates,
+            can_transact: managed || transaction::supported_batch(&sql),
+        });
     }
     let password = state.db()?.password(&profile)?;
     let start = Instant::now();
-    let batch = postgres::query_batch(
-        &profile,
-        password.as_deref(),
-        &sql,
-        profile.read_only,
-        task.cancel.clone(),
-    )
-    .await;
-    if record && !task.cancel.is_cancelled() {
-        let success = batch.as_ref().is_ok_and(|b| b.error.is_none());
+    let execution = if managed {
+        transaction::run(&profile, password.as_deref(), &sql, task.cancel.clone()).await
+    } else {
+        postgres::query_batch(
+            &profile,
+            password.as_deref(),
+            &sql,
+            profile.read_only,
+            task.cancel.clone(),
+        )
+        .await
+        .map(|batch| (batch, None))
+    };
+    if record && !task.cancel.is_cancelled() && !matches!(&execution, Ok((_, Some(_)))) {
+        let success = execution.as_ref().is_ok_and(|(b, _)| b.error.is_none());
         state.record_history(&id, &sql, HistorySource::Editor, start, success);
     }
-    let batch = batch?;
-    // Only multi-statement runs need labels. A parser mismatch must never
-    // discard a server result or attach a command to the wrong statement.
-    let mut labels = Vec::new();
-    if batch.results.len() > 1 || batch.error.is_some() {
-        let commands = statement_commands(&sql);
-        if commands.len() == batch.results.len()
-            || (batch.error.is_some() && commands.len() > batch.results.len())
-        {
-            labels = commands;
-        }
+    let (batch, pending) = execution?;
+    // Even single results need labels to distinguish DML counts from DDL.
+    // A parser mismatch must never discard a result or mislabel a statement.
+    let mut labels = statement_commands(&sql);
+    if labels.len() < batch.results.len()
+        || (batch.error.is_none() && labels.len() != batch.results.len())
+    {
+        labels.clear();
     }
     let completed = batch.results.len();
     let results = batch
@@ -278,8 +322,91 @@ pub async fn run_query(
                 skipped,
             }
         }
-        None => Outcome::Complete { results },
+        None => {
+            let transaction = if let Some(session) = pending {
+                if task.cancel.is_cancelled() {
+                    return Err("Query cancelled. The transaction was discarded.".into());
+                }
+                Some(state.transactions.hold(
+                    session,
+                    profile,
+                    record.then_some(sql),
+                    start.elapsed(),
+                    REVIEW_TIME,
+                )?)
+            } else {
+                None
+            };
+            Outcome::Complete {
+                results,
+                transaction,
+            }
+        }
     })
+}
+
+#[tauri::command]
+pub fn transaction_status(
+    state: State<'_, Desktop>,
+    id: String,
+    token: String,
+) -> Result<u64, String> {
+    state.transactions.remaining(&id, &token)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TransactionOutcome {
+    Expired,
+    RolledBack,
+    Committed,
+    Rejected(String),
+}
+
+#[tauri::command]
+pub async fn finish_transaction(
+    state: State<'_, Desktop>,
+    id: String,
+    token: String,
+    commit: bool,
+) -> Result<TransactionOutcome, String> {
+    let _exclusive = state.reserve()?;
+    let held = state.transactions.take(&id, &token)?;
+    if held.remaining() == 0 {
+        let _ = held.session.finish(false).await;
+        return Ok(TransactionOutcome::Expired);
+    }
+    if !commit {
+        held.session.finish(false).await?;
+        return Ok(TransactionOutcome::RolledBack);
+    }
+    // Profile writes are locked while pending. Recheck before the only COMMIT.
+    let current = state.db()?.profile(&id)?;
+    if current.read_only || current != held.profile || held.remaining() == 0 {
+        let _ = held.session.finish(false).await;
+        return Ok(TransactionOutcome::Expired);
+    }
+    let start = Instant::now();
+    let outcome = match held.session.finish(true).await {
+        Ok(()) => TransactionOutcome::Committed,
+        Err(transaction::FinishError::Rejected(message)) => TransactionOutcome::Rejected(message),
+        // History currently has binary outcomes. A lost COMMIT response is
+        // neither a known success nor a known failure.
+        Err(transaction::FinishError::Unconfirmed(message)) => return Err(message),
+    };
+    if let Some(sql) = held.history {
+        let duration_ms = (held.duration + start.elapsed()).as_millis() as u64;
+        let _ = state.db().and_then(|mut db| {
+            db.record(
+                &id,
+                &sql,
+                duration_ms,
+                matches!(outcome, TransactionOutcome::Committed),
+                HistorySource::Editor,
+            )
+        });
+    }
+    Ok(outcome)
 }
 
 #[tauri::command]
@@ -351,6 +478,7 @@ pub async fn preview_diff(
     primary_key: Vec<String>,
     edits: Vec<Edit>,
 ) -> Result<Preview, String> {
+    let _exclusive = state.begin()?;
     let profile = state.db()?.profile(&id)?;
     let (sql, token) = state.policy()?.preview(
         &profile,

@@ -49,14 +49,22 @@ fn saved_policy_blocks_writes_before_network_access() {
     let mut saved = invoke("save_profile", json!({"profile":profile,"password":null})).unwrap();
     assert_eq!(saved["readOnly"], true);
     assert_eq!(saved["guard"], true);
-    let request = json!({"id":saved["id"],"sql":"DELETE FROM t","record":true});
+    // The flagged function also keeps this offline test out of any real
+    // PostgreSQL service running on the developer's default port.
+    let request =
+        json!({"id":saved["id"],"sql":"DELETE FROM t RETURNING nextval('s')","record":true});
     let error = invoke("run_query", request.clone()).unwrap_err();
     assert!(error.as_str().unwrap().contains("Read-only"));
+    let managed = json!({"id":saved["id"],"sql":"SELECT 1","record":true,"transaction":true});
+    assert!(invoke("run_query", managed).is_err());
     saved["readOnly"] = json!(false);
     invoke("save_profile", json!({"profile":saved})).unwrap();
     let warning = invoke("run_query", request).unwrap();
     assert_eq!(warning["status"], "warning");
     assert_eq!(warning["warnings"][0]["code"], "DELETE_WITHOUT_WHERE");
+    assert_eq!(warning["warnings"][1]["code"], "SIDE_EFFECT");
+    assert_eq!(warning["estimates"].as_array().unwrap().len(), 1);
+    assert_eq!(warning["estimates"][0]["rows"], Value::Null);
     assert!(warning["token"].is_string());
     assert_eq!(
         invoke("query_history", json!({"id":saved["id"]})).unwrap(),
@@ -273,6 +281,7 @@ fn editor_to_draft_round_trip() {
 
         check_batch_results(&invoke, id, &table, committed[0]["sql"].as_str().unwrap());
         assert_eq!(label("1"), "private"); // The failed batch rolled back.
+        check_managed_transactions(&invoke, &saved, &table);
     }));
     let drop_sql = format!("DROP TABLE IF EXISTS public.{table}");
     let warning = run(&drop_sql).unwrap();
@@ -281,10 +290,162 @@ fn editor_to_draft_round_trip() {
         json!({"id":id,"sql":drop_sql,"record":false,"token":warning["token"]}),
     );
     invoke("delete_profile", json!({"id":id})).unwrap();
-    assert_eq!(dropped.unwrap()["status"], "complete");
+    let dropped = dropped.unwrap();
+    assert_eq!(dropped["status"], "complete");
+    assert_eq!(dropped["results"][0]["command"], "DROP");
     if let Err(e) = outcome {
         std::panic::resume_unwind(e);
     }
+}
+
+fn check_managed_transactions(
+    invoke: &impl Fn(&str, Value) -> Result<Value, Value>,
+    profile: &Value,
+    table: &str,
+) {
+    let id = &profile["id"];
+    let run = |sql: &str, transaction: bool, record: bool, token: &Value| {
+        invoke(
+            "run_query",
+            json!({"id":id,"sql":sql,"transaction":transaction,"record":record,"token":token}),
+        )
+    };
+    let finish = |token: &Value, commit: bool| {
+        invoke(
+            "finish_transaction",
+            json!({"id":id,"token":token,"commit":commit}),
+        )
+    };
+    let history = || invoke("query_history", json!({"id":id})).unwrap();
+    // Each ordinary query gets a fresh session, independent of the managed one.
+    let snapshot = || {
+        let sql =
+            format!("SELECT count(*), count(*) FILTER (WHERE label='managed') FROM public.{table}");
+        run(&sql, false, false, &Value::Null).unwrap()["results"][0]["rows"][0].clone()
+    };
+    let before = history();
+    let sql = format!(
+        "UPDATE public.{table} SET label='managed';
+         SELECT count(*) FROM public.{table} WHERE label='managed';
+         DELETE FROM public.{table};"
+    );
+    assert!(run("BEGIN; SELECT 1; COMMIT", true, true, &Value::Null).is_err());
+    let guarded = run(&sql, true, true, &Value::Null).unwrap();
+    // A token from a transaction review must never authorize an immediate write.
+    assert!(run(&sql, false, true, &guarded["token"]).is_err());
+
+    // First opt into a transaction at review time, then request one from the start.
+    for commit in [false, true] {
+        let review = run(&sql, commit, true, &Value::Null).unwrap();
+        assert_eq!(review["status"], "warning");
+        assert_eq!(review["canTransact"], true);
+        let estimates = review["estimates"].as_array().unwrap();
+        assert_eq!(estimates.len(), 2);
+        for (estimate, statement) in estimates.iter().zip([1, 3]) {
+            assert_eq!(estimate["statement"], statement);
+            assert!(estimate["rows"].is_u64(), "{estimate}");
+        }
+        assert_eq!(snapshot(), json!(["2", "0"]));
+        assert_eq!(history(), before);
+
+        let held = run(&sql, true, true, &review["token"]).unwrap();
+        let tx = &held["transaction"];
+        let token = &tx["token"];
+        let checks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            assert_eq!(held["status"], "complete");
+            assert_eq!(held["results"][0]["affected"], 2);
+            assert_eq!(held["results"][1]["rows"], json!([["2"]]));
+            assert_eq!(held["results"][2]["affected"], 2);
+            assert!(tx["remainingMs"].as_u64().unwrap() > 0);
+            assert!(finish(&review["token"], true).is_err());
+            assert!(invoke(
+                "finish_transaction",
+                json!({"id":uuid::Uuid::new_v4().to_string(),"token":token,"commit":true}),
+            )
+            .is_err());
+            assert!(run("SELECT 1", false, false, &Value::Null).is_err());
+            assert!(invoke("save_profile", json!({"profile":profile})).is_err());
+            let remaining = invoke("transaction_status", json!({"id":id,"token":token})).unwrap();
+            assert!(remaining.as_u64().unwrap() > 0);
+            assert_eq!(history(), before);
+        }));
+        // Release locks even if a check failed so the fixture can be dropped.
+        let result = finish(token, commit && checks.is_ok());
+        if let Err(error) = checks {
+            std::panic::resume_unwind(error);
+        }
+        assert_eq!(
+            result.unwrap(),
+            if commit { "committed" } else { "rolledBack" }
+        );
+        assert!(finish(token, true).is_err());
+        assert_eq!(snapshot(), json!([if commit { "0" } else { "2" }, "0"]));
+        if !commit {
+            assert_eq!(history(), before);
+        }
+    }
+    let logged = history();
+    assert_eq!(&logged.as_array().unwrap()[1..], before.as_array().unwrap());
+    assert_eq!(logged[0]["source"], "editor");
+    assert_eq!(logged[0]["sql"], sql);
+    assert_eq!(logged[0]["success"], true);
+
+    let insert = format!("INSERT INTO public.{table} VALUES (3, 'new')");
+    let pending = run(&insert, true, false, &Value::Null).unwrap();
+    assert_eq!(
+        finish(&pending["transaction"]["token"], true).unwrap(),
+        "committed"
+    );
+    let broken = format!("DELETE FROM public.{table} WHERE id=3; SELECT 1/0; SELECT 42;");
+    let failed = run(&broken, true, false, &Value::Null).unwrap();
+    assert_eq!(failed["status"], "failed");
+    assert_eq!(failed["results"][0]["affected"], 1);
+    assert_eq!(failed["failed"]["statement"], 2);
+    assert_eq!(failed["skipped"][0]["statement"], 3);
+    assert!(failed["transaction"].is_null());
+    assert_eq!(snapshot(), json!(["1", "0"]));
+    assert_eq!(history(), logged);
+
+    // A managed Parse failure is reported against the exact statement even
+    // when earlier ones contain non-ASCII text. Nothing has been executed.
+    let invalid = format!("SELECT '测试;'; SELECT missing_column FROM public.{table}; SELECT 42;");
+    let failed = run(&invalid, true, true, &Value::Null).unwrap();
+    assert_eq!(failed["status"], "failed");
+    assert_eq!(failed["results"], json!([]));
+    assert_eq!(failed["failed"]["statement"], 2);
+    assert_eq!(failed["skipped"][0]["statement"], 1);
+    assert_eq!(failed["skipped"][1]["statement"], 3);
+    assert!(failed["transaction"].is_null());
+    let updated = history();
+    assert_eq!(updated[0]["sql"], invalid);
+    assert_eq!(updated[0]["success"], false);
+    assert_eq!(
+        &updated.as_array().unwrap()[1..],
+        logged.as_array().unwrap()
+    );
+
+    // This write succeeds initially. Only the final COMMIT violates the constraint.
+    let alter =
+        format!("ALTER TABLE public.{table} ADD UNIQUE(label) DEFERRABLE INITIALLY DEFERRED");
+    let review = run(&alter, false, false, &Value::Null).unwrap();
+    let altered = run(&alter, false, false, &review["token"]).unwrap();
+    assert_eq!(altered["results"][0]["command"], "ALTER");
+    let duplicate = format!("INSERT INTO public.{table} VALUES (4, 'new')");
+    let pending = run(&duplicate, true, true, &Value::Null).unwrap();
+    assert_eq!(history(), updated);
+    let rejection = finish(&pending["transaction"]["token"], true).unwrap();
+    assert!(rejection["rejected"]
+        .as_str()
+        .unwrap()
+        .starts_with("23505:"));
+    assert_eq!(snapshot(), json!(["1", "0"]));
+    let rejected = history();
+    assert_eq!(rejected[0]["sql"], duplicate);
+    assert_eq!(rejected[0]["success"], false);
+    assert_eq!(
+        &rejected.as_array().unwrap()[1..],
+        updated.as_array().unwrap()
+    );
 }
 
 fn check_batch_results(

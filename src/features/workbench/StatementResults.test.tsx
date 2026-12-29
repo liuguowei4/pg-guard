@@ -40,6 +40,18 @@ it("distinguishes empty row sets, truncated reads and RETURNING counts", () => {
   expect(resultCount({ ...plan, command: "UPDATE", affected: 1 })).toBe("1 row affected");
 });
 
+it("distinguishes missing command counts from a real zero-row write", () => {
+  for (const command of ["TRUNCATE", "DROP", "ALTER", "CREATE", "CALL", null]) {
+    const ddl = { ...update, command };
+    expect(resultCount(ddl)).toBe("Row count unavailable");
+    expect(render([ddl], 0)).toContain("Statement completed · Row count unavailable");
+    expect(render([ddl, plan], 1)).not.toContain("0 rows affected");
+  }
+  for (const command of ["INSERT", "UPDATE", "DELETE", "MERGE"]) {
+    expect(resultCount({ ...update, command })).toBe("0 rows affected");
+  }
+});
+
 it("shows a partial failure without implying a commit and keeps single results compact", () => {
   const html = render([{ ...update, affected: 1 }], 0, "22012: division by zero");
   expect(html).toContain("1 row affected");

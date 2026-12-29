@@ -18,6 +18,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [transactionOpen, setTransactionOpen] = useState(false);
   const [selected, setSelected] = useState<DbObject | null>(null);
   const [objects, setObjects] = useState<DbObject[]>([]);
   // Refreshing Explorer or opening a profile replaces the cache. Late reads
@@ -49,12 +50,12 @@ export default function App() {
     setBuffers(current => { const copy = {...current}; delete copy[id]; return copy; });
     if (active?.id === id) open(null);
   }
-  const locked = busy || dirty;
+  const locked = busy || dirty || transactionOpen;
   return <MetadataContext value={metadata}><div className="shell">
     <aside className="sidebar">
       <div className="brand">
         <img src={mark} width="29" height="29" alt="" />PG Guard
-        <button aria-haspopup="dialog" disabled={busy} onClick={() => setAboutOpen(true)}>
+        <button aria-haspopup="dialog" disabled={busy || transactionOpen} onClick={() => setAboutOpen(true)}>
           <Info size={15}/>About
         </button>
       </div>
@@ -81,7 +82,8 @@ export default function App() {
         : <Workbench key={revision} profile={active} objects={objects} object={selected} clearObject={() => setSelected(null)}
         sql={buffers[active.id] ?? "SELECT current_database(), current_user, version();"}
         setSql={value => setBuffers(prev => ({...prev, [active.id]: value}))}
-        busy={busy} setBusy={setBusy} dirty={dirty} setDirty={setDirty} edit={() => setEditing(active)} />}
+        busy={busy} setBusy={setBusy} dirty={dirty} setDirty={setDirty} setTransactionOpen={setTransactionOpen}
+        edit={() => setEditing(active)} />}
     </main>
     {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)}/>}
     {editing !== undefined && <ConnectionDialog initial={editing} onClose={() => setEditing(undefined)} onSave={save} onDelete={remove} onTest={api.test}/>}

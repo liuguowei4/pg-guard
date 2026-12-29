@@ -155,8 +155,30 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 
 - 新建 Prod 连接、修改生产连接目标或从其他环境切到 Prod 时，后端强制开启只读。保存后可再次编辑连接，取消 **Read-only** 以允许写入。只读模式只允许一条可识别的读取语句，先经 PostgreSQL 预检查，再在[只读事务](https://www.postgresql.org/docs/current/sql-set-transaction.html)中执行。
 - 解析器逐条检查 SQL，包括 CTE 中的写入。启用护栏后，无 WHERE 的 UPDATE 和 DELETE、明显恒真的条件、DROP、TRUNCATE、ALTER TABLE 和无法解析的 SQL 都会要求复核。确认仅适用于当前连接和本次操作，五分钟内有效，只能使用一次，无法覆盖只读限制。
-- **手写 SQL 可以直接修改数据。** SQL Diff 面向表格编辑。带过滤条件的手写 UPDATE 等语句可能直接执行。动态 SQL、自定义函数、扩展、触发器和复杂条件的影响无法完全静态判断。生产环境请同时采用最小权限账号并维护备份。
+- **默认情况下，编辑器中带过滤条件的写入可能直接提交，无需确认。** Draft Diff 只针对表格编辑。动态 SQL、自定义函数、扩展、触发器和复杂条件的影响无法完全静态判断。生产环境请同时采用最小权限账号并维护备份。
 - 任意 SQL 的结果、视图、无可用主键的表在网格中只读。支持编辑带单列或复合主键且没有继承子表的普通基表。主键、生成列、标识列及无写权限的列不可编辑。提交时重新检查主键、写权限和被修改单元格的原值。UPDATE 使用参数绑定，每条必须恰好影响一行，冲突时整批回滚。提交期间断线或取消结果未知时，应先核对数据库状态再重试。
+
+### 影响行数预估与回滚
+
+**尚未发布。** 请[从源码启动](#开发)体验以下功能。v0.2.0 下载版尚未包含这两项功能。
+
+在可写连接上，护栏弹窗的 **Estimated impact** 会显示每条高危语句预计影响的行数。对于 `UPDATE`、`DELETE` 和 `MERGE`，包括[普通 EXPLAIN](#sql-护栏) 中的写入，护栏会在只读事务中运行不带 `ANALYZE` 的 `EXPLAIN`。对于 `TRUNCATE` 和 `DROP TABLE`，仅当目标是一张没有子表的普通表且未指定 `CASCADE` 时，护栏才会读取系统目录统计信息。离线 **Check SQL** 只做语法解析。
+
+统计信息可能过时，预估也可能遗漏同批前序语句、触发器和级联操作的影响。每批最多预估 16 条符合条件的语句，总时限为 3 秒。缺少统计信息、权限不足、不支持的语句或超时等情况会显示 **Estimate unavailable**，表示行数未知。即使预估为零，护栏仍会要求确认。
+
+**想先核对实际结果再提交**，可在可写连接的编辑器或护栏弹窗里选择 **Run in transaction**。此模式支持查询、常见写入和部分 DDL。批次中若包含不支持的语句或 `BEGIN`、`COMMIT` 等显式事务命令，PG Guard 会拒绝执行。
+
+执行成功后，状态会显示为 **Uncommitted**。此时事务可能仍持有锁，请查看 **Results**，在 **120 秒**内选择 **Roll back** 或 **Commit… → Confirm commit**。执行出错、取消执行或等待确认超时都会回滚整批 SQL。回滚无法撤销已提交的修改、序列递增或外部副作用。Draft Diff 仍在点击 **Confirm & commit** 后直接提交。
+
+**试一次回滚。** 在[本地临时测试库](#在本地体验)中先勾选 **Run in transaction**，再执行下面这条带过滤条件的更新。
+
+```sql
+UPDATE public.products SET stock = stock - 1
+WHERE product_id = 1 AND stock = 86
+RETURNING product_id, stock;
+```
+
+结果中库存为 `85`。点击 **Roll back**，从 **Explorer** 重新打开 `public.products`，确认库存仍为 `86`。
 
 ## 本地数据
 
@@ -216,13 +238,15 @@ FROM (SELECT r.*, r.amount * 2 AS double_amount FROM recent r) AS d;
 
 ### 一次执行多条 SQL
 
-每批 SQL 通过一次请求发送给 PostgreSQL。**Results** 按顺序列出每条已完成语句的影响行数或返回行数，默认打开最后一条。点击列表或用上下方向键切换，即可查看各自的结果表或执行计划。CSV 和 JSON 仅复制当前结果中已加载的原始数据，保留 NULL，排除未提交的草稿。开启历史记录后，符合保存条件的整批 SQL 只新增一条 **SQL editor** 记录。
+执行时，PG Guard 通过一次请求将整批 SQL 发送给 PostgreSQL。**Results** 按顺序列出每条已完成语句的影响行数或返回行数，默认打开最后一条。点击列表或用上下方向键切换，即可查看各自的结果表或执行计划。CSV 和 JSON 仅复制当前结果中已加载的原始数据，保留 NULL，排除未提交的草稿。
+
+开启历史记录后，符合保存条件的整批 SQL 最多新增一条 **SQL editor** 记录。使用 **Run in transaction** 时，提交成功后才记为成功。执行出错或 PostgreSQL 明确拒绝提交会记为失败。手动回滚、等待确认超时或提交结果未知都不新增记录。若提交时丢失响应，请先核对数据库再决定是否重试。
 
 如果某条语句出错，**Results** 会默认选中标有 **Failed** 的条目，展示 SQL 原文和 PostgreSQL 错误。点击前面的条目仍可查看已完成的结果。影响行数反映出错前的执行情况，相关修改可能已经回滚。
 
 未执行的语句会按原顺序列出并标为 **Skipped**。点击条目可查看 SQL 原文，以及哪条语句出错导致它被跳过。若整批 SQL 在解析阶段就出错，出错位置之前的语句也可能被跳过。无法可靠定位失败语句时，PG Guard 会显示整批错误，仅保留已确认的执行结果。
 
-每次运行使用独立会话，显式事务需要在同一批 SQL 中完成。临时表、会话设置和未结束的事务不能跨批次复用。
+默认每次运行使用独立会话，显式事务需要在同一批 SQL 中完成。**Run in transaction** 会保留当前会话，直到提交或回滚。临时表和会话设置不能跨批次复用。
 
 每组结果最多显示 5,000 行，整批结果共用约 8 MiB 的显示额度。超出显示上限的查询仍可能继续运行，可使用 LIMIT 限制查询量。
 
@@ -266,14 +290,14 @@ cargo test --workspace --locked
 .\scripts\test-postgres.ps1
 ```
 
-脚本会在本机随机端口启动独立的临时集群，运行测试后清理。测试使用临时系统凭据和内存历史库，覆盖八条 SQL 全部成功、每个位置分别失败、保留已完成结果、逐条跳过、权限错误以及每批只新增一条历史。
+脚本会在本机随机端口启动独立的临时集群，运行测试后清理。测试使用临时系统凭据和内存历史库，覆盖八条 SQL 全部成功、每个位置分别失败、保留已完成结果、逐条跳过、权限错误、影响行数预估、提交、回滚以及每批只新增一条历史。
 
 若已有 127.0.0.1 上**独立且可以丢弃**的测试集群，使用 postgres 数据库和 postgres 用户，设置 `PG_GUARD_TEST_PORT` 及可选的 `PG_GUARD_TEST_PASSWORD` 后执行 `cargo test --workspace --locked -- --ignored`。可通过 `PG_GUARD_TEST_DATABASE` 单独指定桌面 IPC 测试所用的数据库。不要使用生产凭据或共享数据库。
 
 ### 目录职责
 
 - `src-tauri/` 负责窗口启动、打开 SQLite、注册 IPC 和管理查询取消状态。
-- `crates/pg-core/src/` 分为连接配置与历史（`storage`）、系统凭据（`vault`）、PostgreSQL 会话与系统目录（`postgres`）、语法树检查（`guard`）、确认策略（`policy`）、SQL 生成与事务（`diff`）。
+- `crates/pg-core/src/` 分为连接配置与历史（`storage`）、系统凭据（`vault`）、PostgreSQL 会话与系统目录（`postgres`）、语法树检查（`guard`）、确认策略（`policy`）、影响行数预估（`impact`）、编辑器事务（`transaction`）和表格编辑（`diff`）。
 - `src/api/` 封装带类型的 IPC 调用，`src/features/` 按连接、对象树、工作台和虚拟网格拆分。后续可在会话创建处加入 SSH 隧道，在网格内接入 JSONB 树编辑器，通过独立系统目录查询扩展锁链监控。
 
 采用 [MIT 许可证](LICENSE)。

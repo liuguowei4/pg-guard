@@ -42,7 +42,7 @@ struct Audit {
     read_only: bool,
 }
 
-fn parse_for_audit(sql: &str) -> Option<Vec<Statement>> {
+pub(crate) fn parse_for_audit(sql: &str) -> Option<Vec<Statement>> {
     let dialect = PostgreSqlDialect {};
     let mut tokens = Tokenizer::new(&dialect, sql)
         .tokenize_with_location()
@@ -71,9 +71,9 @@ fn parse_for_audit(sql: &str) -> Option<Vec<Statement>> {
     (parser.peek_token().token == Token::EOF).then_some(statements)
 }
 
-/// Original statement text for displaying errors only. Never submit these
-/// fragments individually. Token locations survive quoting and escaping,
-/// unlike statements rendered back from the normalized audit AST.
+/// Original statement text for error details, single-command Parse checks and
+/// read-only EXPLAIN probes. Execute the original batch intact. Token locations
+/// preserve quoting and escaping, unlike the normalized audit AST.
 pub fn statement_ranges(sql: &str) -> Vec<Range<usize>> {
     let Ok(tokens) = Tokenizer::new(&PostgreSqlDialect {}, sql).tokenize_with_location() else {
         return Vec::new();

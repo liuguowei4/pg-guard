@@ -23,6 +23,9 @@ export function StatementStatus({ status }: { status: "failed" | "skipped" }) {
 
 export function resultCount(result: StatementResult) {
   const write = ["INSERT", "UPDATE", "DELETE", "MERGE"].includes(result.command ?? "");
+  // PostgreSQL omits counts on commands such as TRUNCATE. The driver's
+  // zero in that case tells us nothing about the number of rows removed.
+  if (!write && !result.columns.length && result.affected === 0) return "Row count unavailable";
   const affected = write || !result.columns.length;
   const count = affected ? result.affected : result.rows.length;
   const unit = count === 1 ? "row" : "rows";
@@ -30,14 +33,15 @@ export function resultCount(result: StatementResult) {
   return count.toLocaleString() + " " + unit + suffix;
 }
 
-type Props = Omit<ComponentProps<typeof ResultGrid>, "result"> & {
+type Props = Omit<ComponentProps<typeof ResultGrid>, "result" | "summary"> & {
   results: ResultItem[];
   active: number;
   select: (index: number) => void;
   failure?: string;
+  rolledBack?: boolean;
 };
 
-export function StatementResults({ results, active, select, failure, ...grid }: Props) {
+export function StatementResults({ results, active, select, failure, rolledBack, ...grid }: Props) {
   const id = useId();
   const selected = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -81,7 +85,7 @@ export function StatementResults({ results, active, select, failure, ...grid }: 
       </>}
       <pre><code>{current.sql}</code></pre>
     </section>
-  ) : <ResultGrid key={active} result={current} {...grid}/>;
+  ) : <ResultGrid key={active} result={current} summary={resultCount(current)} {...grid}/>;
   if (results.length === 1 && !failure) return view;
 
   return <div className="statement-results">
@@ -89,7 +93,7 @@ export function StatementResults({ results, active, select, failure, ...grid }: 
       <CircleAlert size={17}/>
       <div>
         <strong>{failedNumber ? `Statement ${failedNumber} failed.` : `Batch stopped after statement ${results.length}.`}</strong>
-        {hasCompleted && " Changes may have rolled back."}
+        {rolledBack ? " Transaction rolled back." : hasCompleted && " Changes may have rolled back."}
         {!failedNumber && <pre>{failure}</pre>}
       </div>
     </div>}

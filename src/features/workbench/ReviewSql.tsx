@@ -1,11 +1,11 @@
-import { useEffect, useRef } from "react";
-import { TriangleAlert } from "lucide-react";
-import type { Profile, Warning } from "../../api/types";
+import { useEffect, useRef, type ReactNode } from "react";
+import { TriangleAlert, Undo2 } from "lucide-react";
+import type { Outcome, Profile, Warning } from "../../api/types";
 
-export interface Review { sql: string; warnings: Warning[]; token: string }
+export type Review = Extract<Outcome, {status: "warning"}> & { sql: string; transaction: boolean };
 
-export function ReviewSql({profile, review, close, confirm}: {
-  profile: Profile; review: Review; close: () => void; confirm: () => void;
+export function ReviewDialog({profile, title, close, children}: {
+  profile: Profile; title: string; close: () => void; children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -14,17 +14,45 @@ export function ReviewSql({profile, review, close, confirm}: {
     return () => el.close();
   }, []);
   return <dialog className="sql-review" ref={dialog} onCancel={close} aria-labelledby="review-title">
-    <h2 id="review-title"><TriangleAlert size={19}/>Review high-risk SQL</h2>
+    <h2 id="review-title"><TriangleAlert size={19}/>{title}</h2>
     <div className="destination"><small className={profile.environment}>{profile.environment}</small>
       <strong>{profile.name}</strong> {profile.user}@{profile.host}:{profile.port}/{profile.database}</div>
-    <ul>{review.warnings.map((warning,i) =>
-      <li key={i}>{warning.code === "UNPARSED_SQL" ? "Batch" : "Statement "+warning.statement} · {warning.message}</li>
-    )}</ul>
+    {children}
+  </dialog>;
+}
+
+export function ReviewSql({profile, review, close, confirm}: {
+  profile: Profile; review: Review; close: () => void; confirm: (transaction: boolean) => void;
+}) {
+  const estimates = new Map(review.estimates.map(e => [e.statement, e]));
+  const messages = new Map<number, Warning[]>();
+  for (const warning of review.warnings) {
+    const list = messages.get(warning.statement) ?? [];
+    list.push(warning);
+    messages.set(warning.statement, list);
+  }
+  return <ReviewDialog profile={profile} title="Review high-risk SQL" close={close}>
+    <ul className="impact-list">{Array.from(messages, ([statement, list]) => {
+      const estimate = estimates.get(statement);
+      const rows = estimate?.rows;
+      return <li key={statement}>
+        <div><strong>{list.some(w => w.code === "UNPARSED_SQL") ? "Batch" : "Statement " + statement}</strong>
+          <span className="estimate">{rows == null ? "Estimate unavailable" :
+            "Estimated impact · " + rows.toLocaleString() + (rows === 1 ? " row" : " rows")}</span></div>
+        {list.map(w => w.message).join(" ")}
+        {estimate?.reason && <small>{estimate.reason}</small>}
+      </li>;
+    })}</ul>
+    <p>Estimates can be inaccurate. They may exclude triggers, cascades and changes from earlier statements.</p>
     <pre>{review.sql}</pre>
-    <p>Running this batch can permanently change data. Check the database and all statements before continuing.</p>
+    {review.canTransact && <p>Run in a transaction to review results before committing. Locks may be held until you decide.
+      Rolling back cannot undo sequence advances or external effects.</p>}
+    {!review.transaction && <p><strong>Run on {profile.environment}</strong> can permanently change data immediately.</p>}
     <footer>
       <button autoFocus onClick={close}>Cancel</button>
-      <button className="danger" onClick={confirm}>Run on {profile.environment}</button>
+      {review.canTransact && <button className="primary" onClick={() => confirm(true)}>
+        <Undo2 size={15}/>Run in transaction</button>}
+      {!review.transaction && <button className="danger" onClick={() => confirm(false)}>Run on {profile.environment}</button>}
     </footer>
-  </dialog>;
+  </ReviewDialog>;
 }

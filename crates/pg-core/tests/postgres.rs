@@ -5,7 +5,7 @@ use pg_core::{
     catalog::describe,
     diff::{apply, Edit},
     postgres::{browse, query, schema, test, QueryResult, Table},
-    Profile,
+    transaction, Profile,
 };
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
@@ -91,6 +91,90 @@ async fn long_select_receives_postgres_cancel() {
     });
     let error = result.unwrap_err();
     assert!(error.starts_with("57014"), "{error}");
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster"]
+async fn cancelling_a_managed_batch_discards_earlier_writes_and_unlocks_rows() {
+    let table = format!("public.cancel_{}", uuid::Uuid::new_v4().simple());
+    run(
+        &format!("CREATE TABLE {table}(n int); INSERT INTO {table} VALUES (1)"),
+        false,
+    )
+    .await
+    .unwrap();
+    let profile = profile();
+    let secret = password();
+    let cancel = CancellationToken::new();
+    let sql = format!("UPDATE {table} SET n=2; SELECT pg_sleep(15)");
+    let pending = transaction::run(&profile, secret.as_deref(), &sql, cancel.clone());
+    // Wait until PostgreSQL is inside the second statement, not just connected.
+    let probe = format!(
+        "SELECT 1 FROM pg_catalog.pg_stat_activity
+         WHERE pid <> pg_backend_pid() AND query = '{sql}' AND wait_event = 'PgSleep'"
+    );
+    let (result, ()) = tokio::join!(pending, async {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while run(&probe, true).await.unwrap().rows.is_empty() {
+                sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("The managed UPDATE never reached the following sleep");
+        cancel.cancel();
+    });
+    assert!(matches!(result, Err(ref err) if err.contains("cancelled")));
+    let check = format!("SET lock_timeout='4s'; SELECT n FROM {table} FOR UPDATE");
+    let observed = run(&check, false).await.unwrap();
+    assert_eq!(observed.rows[0][0].as_deref(), Some("1"));
+    run(&format!("DROP TABLE {table}"), false).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster"]
+async fn dropped_reviews_ddl_rollback_and_deferred_commit_failure_leave_data_intact() {
+    let table = format!("public.deferred_{}", uuid::Uuid::new_v4().simple());
+    run(
+        &format!(
+            "CREATE TABLE {table}(n int UNIQUE DEFERRABLE INITIALLY DEFERRED);
+                  INSERT INTO {table} VALUES (1)"
+        ),
+        false,
+    )
+    .await
+    .unwrap();
+    let pending = |sql: String| async move {
+        let (results, review) = transaction::run(
+            &profile(),
+            password().as_deref(),
+            &sql,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert!(results.error.is_none(), "{:?}", results.error);
+        review.unwrap()
+    };
+    // Simulate a window closing without a final IPC request.
+    drop(pending(format!("UPDATE {table} SET n=2")).await);
+    pending(format!("TRUNCATE {table}; DROP TABLE {table}"))
+        .await
+        .finish(false)
+        .await
+        .unwrap();
+    // This INSERT is accepted initially, but the deferred constraint rejects COMMIT.
+    let err = pending(format!("INSERT INTO {table} VALUES (1)"))
+        .await
+        .finish(true)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, transaction::FinishError::Rejected(ref message) if message.contains("23505")),
+        "{err:?}"
+    );
+    let observed = run(&format!("SELECT n FROM {table}"), true).await.unwrap();
+    assert_eq!(observed.rows, [vec![Some("1".into())]]);
+    run(&format!("DROP TABLE {table}"), false).await.unwrap();
 }
 
 #[tokio::test]

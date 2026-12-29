@@ -6,13 +6,14 @@ import './grid.css'
 
 type Props = {
   result: QueryResult
+  summary: string
   readOnly: boolean
   onPreview: (edits: Edit[]) => Promise<string>
   onApply: (edits: Edit[]) => Promise<void>
   onDirtyChange: (dirty: boolean) => void
 }
 
-export function ResultGrid({ result, readOnly, onPreview, onApply, onDirtyChange }: Props) {
+export function ResultGrid({ result, summary, readOnly, onPreview, onApply, onDirtyChange }: Props) {
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [editing, setEditing] = useState<Draft | null>(null)
   const [review, setReview] = useState<{ edits: Edit[]; preview: Promise<string> } | null>(null)
@@ -46,7 +47,7 @@ export function ResultGrid({ result, readOnly, onPreview, onApply, onDirtyChange
   }
 
   if (!result.columns.length) {
-    return <div className="pg-grid-empty">Statement completed · {result.affected} row{result.affected === 1 ? '' : 's'} affected</div>
+    return <div className="pg-grid-empty">Statement completed · {summary}</div>
   }
 
   return <div className="pg-grid">

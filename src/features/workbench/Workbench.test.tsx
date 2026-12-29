@@ -14,33 +14,40 @@ const objects: DbObject[] = ["orders", "products"].map(name => ({ kind: "table",
 const risky = "EXPLAIN UPDATE public.orders SET status = 'paid';";
 const buffer = "SELECT '开头';\n" + risky + "\nSELECT 2;";
 
-function TestWorkbench() {
+const setTransactionOpen = vi.fn();
+
+function TestWorkbench({readOnly = false}: {readOnly?: boolean}) {
   const [sql, setSql] = useState(buffer);
   const [busy, setBusy] = useState(false);
-  return <Workbench profile={profile} objects={objects} object={null} clearObject={() => {}}
-    sql={sql} setSql={setSql} busy={busy} setBusy={setBusy} dirty={false} setDirty={() => {}} edit={() => {}}/>;
+  return <Workbench profile={{...profile,readOnly}} objects={objects} object={null} clearObject={() => {}}
+    sql={sql} setSql={setSql} busy={busy} setBusy={setBusy} dirty={false} setDirty={() => {}}
+    setTransactionOpen={setTransactionOpen} edit={() => {}}/>;
 }
 
 let host: HTMLElement;
+let root: ReturnType<typeof createRoot>;
 let input: HTMLTextAreaElement;
 beforeAll(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   HTMLDialogElement.prototype.showModal = function() { this.open = true; };
   HTMLDialogElement.prototype.close = function() { this.open = false; };
 });
 afterAll(() => {
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
   Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
 });
 beforeEach(async () => {
+  setTransactionOpen.mockClear();
   vi.spyOn(api, "run").mockResolvedValue({ status: "complete", results: [] });
   vi.spyOn(api, "history").mockResolvedValue([
     { id: 1, source: "editor", sql: buffer, timestamp: "", success: true, durationMs: 3 },
   ]);
   host = document.createElement("div");
   document.body.append(host);
-  const root = createRoot(host);
+  root = createRoot(host);
   await act(async () => root.render(<TestWorkbench/>));
   input = host.querySelector("textarea")!;
   return async () => {
@@ -48,7 +55,7 @@ beforeEach(async () => {
     host.remove();
   };
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const runButton = () => host.querySelector<HTMLButtonElement>(".toolbar .primary")!;
 async function select(sql: string) {
@@ -72,7 +79,7 @@ async function type(value: string) {
 
 it("reviews only the selected SQL and confirms that exact text after focus moves", async () => {
   vi.mocked(api.run).mockResolvedValueOnce({
-    status: "warning", token: "once",
+    status: "warning", token: "once", estimates: [], canTransact: false,
     warnings: [{ code: "UPDATE_WITHOUT_WHERE", statement: 1, message: "Missing WHERE" }],
   });
   await select(risky);
@@ -154,4 +161,210 @@ it("leaves IME input alone and never executes a repeated shortcut", async () => 
   expect(input.value).toBe("sel");
   await key("Enter", { ctrlKey: true, repeat: true });
   expect(api.run).not.toHaveBeenCalled();
+});
+
+const update = "UPDATE orders SET status = 'paid';";
+const warning = {
+  status: "warning" as const, token: "review", canTransact: true,
+  warnings: [{ code: "UPDATE_WITHOUT_WHERE", statement: 1, message: "Missing WHERE" }],
+  estimates: [{ statement: 1, rows: 25, reason: "Planner estimate" }],
+};
+const affected = { command: "UPDATE", columns: [], rows: [], affected: 23, truncated: false, editable: null };
+const held = {
+  status: "complete" as const, results: [affected], transaction: { token: "open", remainingMs: 120_000 },
+};
+const click = async (selector: string) => act(async () => host.querySelector<HTMLElement>(selector)!.click());
+const mode = ".transaction-mode input";
+
+it("distinguishes zero and unknown impact and never runs SQL on cancel", async () => {
+  vi.mocked(api.run).mockResolvedValueOnce({
+    ...warning,
+    warnings: [...warning.warnings, { code: "DROP", statement: 2, message: "Drops a table" }],
+    estimates: [{ statement: 2, rows: null, reason: "Unsupported command" }, { statement: 1, rows: 0, reason: null }],
+  });
+  await type(update + " DROP TABLE t;");
+  await click(".toolbar .primary");
+  const warnings = host.querySelectorAll(".impact-list li");
+  expect(warnings[0].textContent).toContain("Estimated impact · 0 rows");
+  expect(warnings[1].textContent).toContain("Estimate unavailable");
+  expect(warnings[1].textContent).toContain("Unsupported command");
+  await click("dialog footer button");
+  expect(api.run).toHaveBeenCalledTimes(1);
+  expect(setTransactionOpen).not.toHaveBeenCalled();
+});
+
+it("holds only reviewed SQL, pins results and blocks another run until rollback", async () => {
+  const finish = vi.spyOn(api, "finishTransaction").mockResolvedValue("rolledBack");
+  vi.mocked(api.run).mockResolvedValueOnce(warning).mockResolvedValueOnce(held);
+  await type(update + " SELECT 2;");
+  await select(update);
+  await click(".toolbar .primary");
+  expect(host.querySelector(".estimate")?.textContent).toContain("25 rows");
+  expect(host.querySelector(".impact-list")?.textContent).toContain("Planner estimate");
+  input.setSelectionRange(0, 0);
+  await click("dialog .primary");
+  expect(api.run).toHaveBeenNthCalledWith(2, "test", update, true, "review", true);
+  expect(input.readOnly).toBe(true);
+  expect(host.querySelector(".transaction-sql")?.textContent).toBe(update);
+  expect(host.querySelector(".transaction-bar")?.textContent).toContain("2:00");
+  expect(host.querySelector(".result-panel")?.textContent).toContain("23 rows affected");
+  expect(host.querySelector<HTMLButtonElement>(".result-tabs button:nth-child(2)")?.disabled).toBe(true);
+  expect(setTransactionOpen).toHaveBeenLastCalledWith(true);
+  await key("Enter", {ctrlKey: true});
+  expect(api.run).toHaveBeenCalledTimes(2);
+  await click(".transaction-bar .primary");
+  expect(finish).toHaveBeenCalledExactlyOnceWith("test", "open", false);
+  expect(setTransactionOpen).toHaveBeenLastCalledWith(false);
+  expect(input.value).toBe(update + " SELECT 2;");
+  expect(input.readOnly).toBe(false);
+  expect(host.querySelector(".notice")?.textContent).toContain("Transaction rolled back");
+});
+
+it("preserves managed mode across confirmation and requires an explicit commit after reviewing tabs", async () => {
+  const finish = vi.spyOn(api, "finishTransaction").mockResolvedValue("committed");
+  vi.mocked(api.run).mockResolvedValueOnce(warning).mockResolvedValueOnce({
+    ...held, results: [affected, {...affected, affected: 3}],
+  });
+  await type(update + update);
+  await click(mode);
+  await key("Enter", {ctrlKey: true});
+  expect(api.run).toHaveBeenCalledExactlyOnceWith("test", update + update, true, undefined, true);
+  expect(host.querySelector("dialog .danger")).toBeNull();
+  await click("dialog .primary");
+  expect(api.run).toHaveBeenNthCalledWith(2, "test", update + update, true, "review", true);
+  await click('[role="tab"]');
+  expect(host.querySelector('[role="tabpanel"]')?.textContent).toContain("23 rows affected");
+  await click(".transaction-bar .commit");
+  expect(host.querySelector("dialog pre")?.textContent).toBe(update + update);
+  await click("dialog footer button");
+  expect(finish).not.toHaveBeenCalled();
+  await click(".transaction-bar .commit");
+  await click("dialog .danger");
+  expect(finish).toHaveBeenCalledExactlyOnceWith("test", "open", true);
+  expect(host.querySelector(".notice")?.textContent).toBe("Transaction committed");
+});
+
+it("disables the managed mode for read-only connections", async () => {
+  await act(async () => root.render(<TestWorkbench readOnly/>));
+  expect(host.querySelector<HTMLInputElement>(mode)?.disabled).toBe(true);
+});
+
+it("clears the lock and commit confirmation if the server ends the session early", async () => {
+  vi.useFakeTimers();
+  vi.mocked(api.run).mockResolvedValueOnce(held);
+  const status = vi.spyOn(api, "transactionStatus").mockResolvedValue(0);
+  const finish = vi.spyOn(api, "finishTransaction");
+  await click(mode);
+  await click(".toolbar .primary");
+  await click(".transaction-bar .commit");
+  await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+  expect(status).toHaveBeenCalledWith("test", "open");
+  expect(finish).not.toHaveBeenCalled();
+  expect(host.querySelector("dialog")).toBeNull();
+  expect(setTransactionOpen).toHaveBeenLastCalledWith(false);
+  expect(host.textContent).toContain("Transaction expired");
+});
+
+it("reports a deferred database rejection and preserves results without offering a retry", async () => {
+  vi.mocked(api.run).mockResolvedValueOnce(held);
+  vi.spyOn(api, "finishTransaction").mockResolvedValue({rejected: "23505: duplicate key"});
+  await click(mode);
+  await click(".toolbar .primary");
+  await click(".transaction-bar .commit");
+  await click("dialog .danger");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Commit rejected. Transaction rolled back. 23505");
+  expect(host.querySelector(".transaction-bar")).toBeNull();
+  expect(host.querySelector(".result-panel")?.textContent).toContain("23 rows affected");
+  expect(setTransactionOpen).toHaveBeenLastCalledWith(false);
+});
+
+it("does not claim rollback or commit when the commit response is lost", async () => {
+  vi.mocked(api.run).mockResolvedValueOnce(held);
+  vi.spyOn(api, "finishTransaction").mockRejectedValue("Disconnected");
+  vi.spyOn(api, "transactionStatus").mockResolvedValue(0);
+  await click(mode);
+  await click(".toolbar .primary");
+  await click(".transaction-bar .commit");
+  await click("dialog .danger");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Commit unconfirmed");
+  expect(host.querySelector(".notice")).toBeNull();
+  expect(host.textContent).not.toContain("rolled back");
+  expect(host.querySelector(".result-panel")?.textContent).toContain("23 rows affected");
+  expect(setTransactionOpen).toHaveBeenLastCalledWith(false);
+});
+
+it("does not let a stale status response unlock the editor during a commit", async () => {
+  let sendStatus!: (remaining: number) => void;
+  let sendCommit!: (value: "committed") => void;
+  vi.mocked(api.run).mockResolvedValueOnce(held);
+  vi.spyOn(api, "transactionStatus").mockReturnValue(new Promise(resolve => { sendStatus = resolve; }));
+  const finish = vi.spyOn(api, "finishTransaction").mockReturnValue(new Promise(resolve => { sendCommit = resolve; }));
+  await click(mode);
+  await click(".toolbar .primary");
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  await click(".transaction-bar .commit");
+  const confirm = host.querySelector<HTMLButtonElement>("dialog .danger")!;
+  await act(async () => { confirm.click(); confirm.click(); });
+  await act(async () => sendStatus(0));
+  expect(finish).toHaveBeenCalledExactlyOnceWith("test", "open", true);
+  expect(setTransactionOpen).toHaveBeenLastCalledWith(true);
+  expect(input.readOnly).toBe(true);
+  expect(host.querySelector(".transaction-bar")?.textContent).toContain("Committing");
+  await act(async () => sendCommit("committed"));
+  expect(setTransactionOpen).toHaveBeenLastCalledWith(false);
+  expect(host.textContent).toContain("Transaction committed");
+});
+
+it("keeps history off across review and allows only rollback after a rejected commit", async () => {
+  vi.mocked(api.run).mockResolvedValueOnce(warning).mockResolvedValueOnce(held);
+  vi.spyOn(api, "transactionStatus").mockResolvedValue(30_000);
+  const finish = vi.spyOn(api, "finishTransaction").mockRejectedValueOnce("Commit rejected").mockResolvedValue("rolledBack");
+  await click(".result-tabs button:nth-child(2)");
+  await click(".history input");
+  await select(risky);
+  await click(mode);
+  await click(".toolbar .primary");
+  await click("dialog .primary");
+  expect(api.run).toHaveBeenNthCalledWith(1, "test", risky, false, undefined, true);
+  expect(api.run).toHaveBeenNthCalledWith(2, "test", risky, false, "review", true);
+  await click(".transaction-bar .commit");
+  await click("dialog .danger");
+  expect(host.querySelector("dialog")).toBeNull();
+  expect(host.querySelector(".transaction-bar")?.textContent).toContain("0:30");
+  expect(host.querySelector<HTMLButtonElement>(".transaction-bar .commit")?.disabled).toBe(true);
+  await click(".transaction-bar .primary");
+  expect(finish.mock.calls).toEqual([["test", "open", true], ["test", "open", false]]);
+  expect(host.textContent).toContain("History off");
+  expect(input.value.slice(input.selectionStart, input.selectionEnd)).toBe(risky);
+});
+
+it("keeps the completed prefix and marks a failed managed batch as rolled back", async () => {
+  vi.mocked(api.run).mockResolvedValueOnce({
+    status: "failed", error: "22012: division by zero", results: [affected],
+    failed: {statement: 2, command: "SELECT", sql: "SELECT 1/0;"}, skipped: [],
+  });
+  await type(update + " SELECT 1/0;");
+  await click(mode);
+  await click(".toolbar .primary");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Transaction rolled back");
+  expect(host.textContent).toContain("23 rows affected");
+  expect(host.textContent).toContain("22012");
+  expect(setTransactionOpen).not.toHaveBeenCalled();
+});
+
+it("keeps TRUNCATE counts unavailable in the transaction grid, statement tab and footer", async () => {
+  const result = { ...affected, affected: 0 };
+  vi.mocked(api.run).mockResolvedValueOnce({
+    ...held, results: [result, { ...result, command: "TRUNCATE" }],
+  });
+  await type("UPDATE orders SET status = 'paid' WHERE false; TRUNCATE orders;");
+  await click(mode);
+  await click(".toolbar .primary");
+  expect(host.querySelector(".transaction-bar")?.textContent).toContain("Uncommitted");
+  expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("Row count unavailable");
+  expect(host.querySelector(".pg-grid-empty")?.textContent).toBe("Statement completed · Row count unavailable");
+  expect(host.querySelector(".work-status")?.textContent).toContain("Row count unavailable");
+  await click('[role="tab"]');
+  expect(host.querySelector(".pg-grid-empty")?.textContent).toBe("Statement completed · 0 rows affected");
+  expect(host.querySelector(".work-status")?.textContent).toContain("0 rows affected");
 });

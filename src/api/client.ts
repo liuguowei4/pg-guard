@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { DbObject, Edit, HistoryEntry, Outcome, Profile, QueryResult, RelationDetails, Table, Warning } from "./types";
+import type { DbObject, Edit, HistoryEntry, Outcome, Profile, QueryResult, RelationDetails, Table, TransactionOutcome, Warning } from "./types";
 
 export const desktop = isTauri();
 const command = <T>(name: string, args?: Record<string, unknown>) =>
@@ -15,7 +15,11 @@ export const api = {
   describe: (id: string, { schema, name }: Table) =>
     command<RelationDetails>("describe_relation", {id, table: { schema, name }}),
   browse: (id: string, table: Table, index = false) => command<QueryResult>("browse_table", {id, table, index}),
-  run: (id: string, sql: string, record: boolean, token?: string) => command<Outcome>("run_query", {id, sql, record, token}),
+  run: (id: string, sql: string, record: boolean, token?: string, transaction = false) =>
+    command<Outcome>("run_query", {id, sql, record, token, ...(transaction && {transaction})}),
+  finishTransaction: (id: string, token: string, commit: boolean) =>
+    command<TransactionOutcome>("finish_transaction", {id, token, commit}),
+  transactionStatus: (id: string, token: string) => command<number>("transaction_status", {id, token}),
   cancel: () => command<void>("cancel_query"),
   preview: (id: string, table: Table, primaryKey: string[], edits: Edit[]) =>
     command<{sql:string;token:string}>("preview_diff", {id, table, primaryKey, edits}),

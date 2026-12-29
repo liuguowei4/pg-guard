@@ -3,6 +3,7 @@
 mod commands;
 #[cfg(test)]
 mod ipc_tests;
+mod transactions;
 use commands::*;
 use tauri::Manager;
 
@@ -14,6 +15,8 @@ fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
         delete_profile,
         test_profile,
         run_query,
+        finish_transaction,
+        transaction_status,
         cancel_query,
         list_objects,
         describe_relation,

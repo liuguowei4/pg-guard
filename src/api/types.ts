@@ -62,6 +62,9 @@ export interface HistoryEntry {
   success: boolean;
 }
 export interface Warning { code: string; message: string; statement: number }
+export interface Estimate { statement: number; rows: number | null; reason: string | null }
+export interface PendingTransaction { token: string; remainingMs: number }
+export type TransactionOutcome = "committed" | "rolledBack" | "expired" | { rejected: string };
 export interface StatementResult extends QueryResult { command: string | null }
 export interface StatementSource {
   statement: number;
@@ -69,6 +72,6 @@ export interface StatementSource {
   sql: string;
 }
 export type ResultItem = StatementResult | (StatementSource & { status: "failed" | "skipped" });
-export type Outcome = { status: "complete"; results: StatementResult[] }
+export type Outcome = { status: "complete"; results: StatementResult[]; transaction?: PendingTransaction | null }
   | { status: "failed"; results: StatementResult[]; error: string; failed: StatementSource | null; skipped: StatementSource[] }
-  | { status: "warning"; warnings: Warning[]; token: string };
+  | { status: "warning"; warnings: Warning[]; estimates: Estimate[]; canTransact: boolean; token: string };

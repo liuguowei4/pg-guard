@@ -16,7 +16,7 @@ pub struct Draft {
 }
 
 enum Operation {
-    Editor(String),
+    Editor { sql: String, transaction: bool },
     Grid { draft: Draft, sql: String },
 }
 
@@ -61,22 +61,45 @@ impl Policy {
         sql: &str,
         token: Option<&str>,
     ) -> Result<Option<(Vec<Warning>, String)>, String> {
+        self.authorize_run(profile, sql, token, false)
+    }
+
+    pub fn authorize_run(
+        &mut self,
+        profile: &Profile,
+        sql: &str,
+        token: Option<&str>,
+        transaction: bool,
+    ) -> Result<Option<(Vec<Warning>, String)>, String> {
         if sql.trim().is_empty() || sql.len() > 1024 * 1024 || sql.contains('\0') {
             return Err("Enter SQL up to 1 MiB without NUL characters.".into());
         }
         if profile.read_only {
+            if transaction {
+                return Err("Read-only mode does not allow a managed write transaction.".into());
+            }
             guard::check_read_only(sql)?;
             return Ok(None);
         }
         if let Some(token) = token {
             return match self.consume(profile, token)? {
-                Operation::Editor(original) if original == sql => Ok(None),
+                // A normal review can opt into a transaction, never the reverse.
+                Operation::Editor {
+                    sql: original,
+                    transaction: required,
+                } if original == sql && (!required || transaction) => Ok(None),
                 _ => Err(EXPIRED.into()),
             };
         }
         let warnings = guard::inspect(sql)?;
         if (profile.environment == Environment::Prod || profile.guard) && !warnings.is_empty() {
-            let token = self.issue(profile, Operation::Editor(sql.to_owned()));
+            let token = self.issue(
+                profile,
+                Operation::Editor {
+                    sql: sql.to_owned(),
+                    transaction,
+                },
+            );
             return Ok(Some((warnings, token)));
         }
         Ok(None)
@@ -135,6 +158,27 @@ mod tests {
         let token = policy.authorize(&p, SQL, None).unwrap().unwrap().1;
         assert!(policy.authorize(&p, SQL, Some(&token)).unwrap().is_none());
         assert!(policy.authorize(&p, SQL, Some(&token)).is_err());
+    }
+
+    #[test]
+    fn a_transaction_review_cannot_be_replayed_as_autocommit() {
+        let mut policy = Policy::default();
+        let p = Profile {
+            guard: true,
+            ..Profile::default()
+        };
+        let token = policy
+            .authorize_run(&p, SQL, None, true)
+            .unwrap()
+            .unwrap()
+            .1;
+        assert!(policy.authorize(&p, SQL, Some(&token)).is_err());
+        let token = policy.authorize(&p, SQL, None).unwrap().unwrap().1;
+        assert!(policy
+            .authorize_run(&p, SQL, Some(&token), true)
+            .unwrap()
+            .is_none());
+        assert!(policy.authorize_run(&p, SQL, Some(&token), true).is_err());
     }
 
     #[test]

@@ -9,6 +9,15 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 beforeEach(() => { vi.clearAllMocks(); });
 
+it("requests a managed transaction and only sends the token and decision to finish", async () => {
+  await api.run("local", "UPDATE t SET x=1", false, "review", true);
+  await api.transactionStatus("local", "held");
+  await api.finishTransaction("local", "held", false);
+  expect(invoke).toHaveBeenNthCalledWith(1, "run_query", {id:"local", sql:"UPDATE t SET x=1", record:false, token:"review", transaction:true});
+  expect(invoke).toHaveBeenNthCalledWith(2, "transaction_status", {id:"local", token:"held"});
+  expect(invoke).toHaveBeenNthCalledWith(3, "finish_transaction", {id:"local", token:"held", commit:false});
+});
+
 it.each([false, true])("passes record=%s to both execution paths", async record => {
   await api.run("local", "SELECT 1", record);
   await api.apply("local", "approved", record);
