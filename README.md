@@ -26,6 +26,8 @@
   &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.3.0">v0.3.0 pre-release notes</a>
 </p>
 
+> **v0.4.0 development build** · [Build from source](#development) to try [temporary Prod writes, row thresholds and mandatory transaction review](#production-behavior). The Windows download above is still v0.3.0.
+
 <details>
 <summary>Windows setup and verification</summary>
 
@@ -84,7 +86,7 @@ Open `public.products` from **Explorer**. Double-click `unit_price` for product 
 
 The generated `UPDATE` checks both the primary key and the original price. If someone else has changed that price, the update no longer matches. If any update affects zero rows or more than one row, PG Guard rolls back the entire batch.
 
-- **Confirm & commit** applies all staged edits in one transaction. Edits to multiple cells in the same row share one `UPDATE`. Here, the grid refreshes with the new price and shows `1 row committed`.
+- In this Local example, **Confirm & commit** applies all staged edits in one transaction. Edits to multiple cells in the same row share one `UPDATE`. The grid refreshes with the new price and shows `1 row committed`.
 - **Back to drafts** keeps the edit. Choose **Discard all** to abandon it without writing to PostgreSQL or History.
 
 ## Try it locally
@@ -152,11 +154,33 @@ Click the structure icon to the right of a table or view to open the full inspec
 | --- | --- | --- | --- |
 | Local | On by default | Optional | On |
 | Staging | On by default | Optional | On |
-| Prod | Required | On by default | Off |
+| Prod | Required | On, with temporary write access | Off |
 
-- Saving a new Prod target, changing its endpoint, or switching into Prod forces read-only mode. Edit the saved profile to explicitly enable writes. The Rust side enforces the saved profile. Read-only accepts one supported read statement, verifies it with PostgreSQL and runs it inside a [read-only transaction](https://www.postgresql.org/docs/current/sql-set-transaction.html).
+### Temporary Prod writes in v0.4.0
+
+The development build locks all saved Prod profiles, including previously writable ones. In the workbench, choose **Read-only · Unlock** and verify the target. Select **One batch** (valid for five minutes) or **5, 15 or 30 minutes** of access. Choose **Lock now** to end access early. Switching connections or closing the app also ends access. The Rust backend keeps the grant in memory.
+
+After unlocking, only a single recognized read can skip review. Prod writes, including **Draft Diff**, run in a transaction. Review **Uncommitted** results and choose **Roll back** or **Commit… → Confirm commit**. You have **120 seconds** or the time left on the grant, whichever is shorter. Expiry cancels a running write or rolls back a pending transaction. Unsupported batches cannot fall back to automatic commit.
+
+### Row thresholds in v0.4.0
+
+With SQL guard enabled, PG Guard estimates `UPDATE`, `DELETE` and `MERGE` even with a `WHERE` clause. It checks individual statements and the sum of available estimates for the batch. Two statements affecting the same row count twice. Configure **SQL guard · Row thresholds** per connection.
+
+| Default threshold | Action when exceeded |
+| --- | --- |
+| 10 rows | Show a notice without interrupting execution |
+| 100 rows | Require confirmation before execution |
+| 1,000 rows | Require transaction review before commit |
+
+The highest applicable level wins. Set integer limits in ascending order from 0 to 1,000,000,000. Equal limits are allowed. On Prod, an unavailable estimate for these writes requires confirmation.
+
+Draft Diff counts distinct primary keys in the preview and requires transaction review above the highest limit on guarded connections. In a managed transaction, if the reported write count exceeds that limit, acknowledge the actual count before committing.
+
+### Other safeguards
+
+- Read-only mode accepts one supported read statement, verifies it with PostgreSQL and runs it inside a [read-only transaction](https://www.postgresql.org/docs/current/sql-set-transaction.html).
 - The parser checks each statement, including nested writes. Unfiltered UPDATE and DELETE, obvious unconditional predicates, DROP, TRUNCATE, ALTER TABLE and unrecognized SQL prompt for review when guarded. A single-use confirmation expires in five minutes and is bound to the exact profile and operation. Read-only cannot be overridden by confirmation.
-- **By default, a filtered write in the SQL editor can commit without a prompt.** Draft Diff covers grid edits. Dynamic SQL, extensions, functions, triggers and arbitrary predicates can have effects the parser cannot predict. Use least-privilege database roles and maintain backups.
+- **Filtered writes on Local and Staging can still commit without a prompt.** Dynamic SQL, extensions, functions, triggers and arbitrary predicates can have effects the parser cannot predict. Use least-privilege database roles and maintain backups.
 - Results from arbitrary SQL, views, and tables without a supported primary key are read-only grids. Ordinary tables without inheritance children support single or composite keys. Generated, identity, key and non-writable columns are protected. The server rechecks the key, writable columns and old values of modified cells. It binds parameters and requires exactly one row per UPDATE. A conflict rolls back the batch. Verify database state before retrying an interrupted commit or unconfirmed cancellation.
 
 ### Impact estimates and rollback
@@ -183,7 +207,7 @@ Choose **Run in transaction** in the editor or the guard dialog on a writable co
 
 This option supports queries, common writes and selected DDL. PG Guard rejects unsupported batches and explicit transaction commands such as `BEGIN` and `COMMIT` in this mode.
 
-After execution, check **Results** while the batch is **Uncommitted**. Locks can remain held. Choose **Roll back** or **Commit… → Confirm commit** within **120 seconds**. PG Guard rolls back the batch on execution error, cancellation or timeout. Rollback cannot undo a completed commit, sequence advances or external side effects. Draft Diff still commits directly on **Confirm & commit**.
+After execution, check **Results** while the batch is **Uncommitted**. Locks can remain held. Choose **Roll back** or **Commit… → Confirm commit** before the countdown ends. PG Guard rolls back the batch on execution error, cancellation or timeout. Rollback cannot undo a completed commit, sequence advances or external side effects.
 
 **Try a rollback** in the [disposable Local database](#try-it-locally). Check **Run in transaction** before running this filtered update.
 
@@ -195,11 +219,13 @@ RETURNING product_id, product_name, stock;
 
 The result shows `85`. Choose **Roll back** and reopen `public.products` in **Explorer** to verify that stock is still `86`.
 
+**Test Prod locally in v0.4.0.** Add a second profile for the same disposable database and label it **Prod**. Set all three thresholds to `0`. The update above is blocked while locked. Unlock **One batch**, confirm the warning and review the uncommitted row. Choose **Roll back** and verify both the original stock and the return to read-only mode.
+
 ## Data on this device
 
 SQLite stores connection metadata and the latest 100 history entries per profile in the local app data directory for `dev.pgguard.desktop` (Windows `%LOCALAPPDATA%\dev.pgguard.desktop\pg-guard.sqlite3`).
 
-**History** uses one session switch for **SQL editor** and **Draft Diff**. Each confirmed draft execution saves the reviewed SQL as one entry for the entire transaction, with duration and success or failure. Previews, discarded drafts, cancelled queries and rejected confirmations do not add entries. Earlier history keeps its **SQL editor** label. Selecting an entry loads it into the editor without running it. Running it there follows the manual SQL rules.
+**History** uses one session switch for **SQL editor** and **Draft Diff**. Each eligible draft transaction saves at most one entry with the reviewed SQL, duration and outcome. Previews, discarded drafts, cancelled queries, rejected confirmations, manual rollbacks and review timeouts do not add entries. Earlier history keeps its **SQL editor** label. Selecting an entry loads it into the editor without running it. Running it there follows the manual SQL rules.
 
 SQL history is **plain text** and may include old and new cell values. Statements over 64 KiB and SQL containing common secret markers are skipped. These checks cannot detect every sensitive value. Turn off recording for the session or clear saved entries under **History**. Changing a connection's target or environment or deleting it clears its history. Unsaved drafts stay in memory and are discarded on close.
 
@@ -307,14 +333,14 @@ The UI tests exercise result tabs, selection, completion and guard confirmation.
 .\scripts\test-postgres.ps1
 ```
 
-The script starts a disposable cluster on a random loopback port, runs the tests and removes the cluster. The tests use temporary OS credentials and an in-memory history database. They cover an eight-statement batch that succeeds or fails at each position, retained results, skipped SQL, permission errors, impact estimates, commit, rollback and one history entry per recorded batch.
+The script starts a disposable cluster on a random loopback port, runs the tests and removes the cluster. The tests use temporary OS credentials and an in-memory history database. They cover batch failures at each position, retained and skipped results, permission errors, Prod write access, row thresholds, transaction review, Draft Diff commit and rollback, and one history entry per recorded batch.
 
 For an existing **disposable** cluster on 127.0.0.1, set `PG_GUARD_TEST_PORT` and optionally `PG_GUARD_TEST_PASSWORD` for the postgres database and role, then run `cargo test --workspace --locked -- --ignored`. Set `PG_GUARD_TEST_DATABASE` to override the database for the desktop IPC test only. Never use production credentials or a shared database for the tests.
 
 ### Layout
 
 - `src-tauri/` starts the window, opens SQLite, registers IPC and owns cancellation state.
-- `crates/pg-core/src/` separates profiles and history (`storage`), OS credentials (`vault`), PostgreSQL sessions and catalog access (`postgres`), AST analysis (`guard`), confirmations (`policy`), impact estimates (`impact`), editor transactions (`transaction`) and grid edits (`diff`).
+- `crates/pg-core/src/` separates profiles and history (`storage`), OS credentials (`vault`), PostgreSQL sessions and catalog access (`postgres`), AST analysis (`guard`), confirmations (`policy`), impact estimates (`impact`), row thresholds (`thresholds`), transaction review (`transaction`) and grid edits (`diff`).
 - `src/api/` contains the typed IPC client. `src/features/` separates connections, explorer, SQL editor and virtualized results. Future SSH connections belong at the session boundary, JSONB editors in the grid, and lock diagnostics in dedicated catalog queries.
 
 Distributed under the [MIT license](LICENSE).

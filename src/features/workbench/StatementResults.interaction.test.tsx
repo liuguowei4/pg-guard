@@ -49,7 +49,7 @@ function batch(failedAt: number | null) {
 function Panel({ initial }: { initial: ReturnType<typeof batch> }) {
   const [active, select] = useState(initial.active);
   return <StatementResults results={initial.items} active={active} select={select} failure={initial.failure}
-    readOnly onDirtyChange={() => {}} onPreview={async () => ""} onApply={async () => {}}/>;
+    readOnly onDirtyChange={() => {}} onPreview={async () => { throw Error("Read-only"); }} onApply={async () => {}}/>;
 }
 
 it.each([null, 1, 2, 6, 7, 8])("can inspect every tab in an eight-statement batch (failure at %s)", async failedAt => {

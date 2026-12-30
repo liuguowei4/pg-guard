@@ -9,6 +9,26 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 beforeEach(() => { vi.clearAllMocks(); });
 
+it("keeps the temporary grant separate from the one-use approval and the transaction ticket", async () => {
+  const table = { schema: "public", name: "orders" };
+  await api.unlockWrites("prod", 0);
+  await api.writeStatus("prod", "temporary");
+  await api.run("prod", "DELETE FROM orders", false, "review", true, "temporary");
+  await api.preview("prod", table, ["id"], [], "temporary");
+  await api.apply("prod", "draft", false, "temporary");
+  await api.finishTransaction("prod", "pending", true, 1200);
+  await api.lockWrites("prod", "temporary");
+  expect(vi.mocked(invoke).mock.calls).toEqual([
+    ["unlock_writes", { id: "prod", minutes: 0 }],
+    ["write_status", { id: "prod", grant: "temporary" }],
+    ["run_query", { id: "prod", sql: "DELETE FROM orders", record: false, token: "review", transaction: true, grant: "temporary" }],
+    ["preview_diff", { id: "prod", table, primaryKey: ["id"], edits: [], grant: "temporary" }],
+    ["apply_diff", { id: "prod", token: "draft", record: false, grant: "temporary" }],
+    ["finish_transaction", { id: "prod", token: "pending", commit: true, acknowledgedRows: 1200 }],
+    ["lock_writes", { id: "prod", grant: "temporary" }],
+  ]);
+});
+
 it("requests a managed transaction and only sends the token and decision to finish", async () => {
   await api.run("local", "UPDATE t SET x=1", false, "review", true);
   await api.transactionStatus("local", "held");

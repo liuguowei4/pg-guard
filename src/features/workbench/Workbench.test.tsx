@@ -16,11 +16,15 @@ const buffer = "SELECT '开头';\n" + risky + "\nSELECT 2;";
 
 const setTransactionOpen = vi.fn();
 
-function TestWorkbench({readOnly = false}: {readOnly?: boolean}) {
+function TestWorkbench({readOnly = false, prod = false, table = false}: {
+  readOnly?: boolean; prod?: boolean; table?: boolean;
+}) {
   const [sql, setSql] = useState(buffer);
   const [busy, setBusy] = useState(false);
-  return <Workbench profile={{...profile,readOnly}} objects={objects} object={null} clearObject={() => {}}
-    sql={sql} setSql={setSql} busy={busy} setBusy={setBusy} dirty={false} setDirty={() => {}}
+  const [dirty, setDirty] = useState(false);
+  return <Workbench profile={{...profile,readOnly,environment:prod ? "Prod" : "Local"}}
+    objects={objects} object={table ? objects[0] : null} clearObject={() => {}}
+    sql={sql} setSql={setSql} busy={busy} setBusy={setBusy} dirty={dirty} setDirty={setDirty}
     setTransactionOpen={setTransactionOpen} edit={() => {}}/>;
 }
 
@@ -29,6 +33,7 @@ let root: ReturnType<typeof createRoot>;
 let input: HTMLTextAreaElement;
 beforeAll(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   HTMLElement.prototype.scrollIntoView = vi.fn();
   HTMLDialogElement.prototype.showModal = function() { this.open = true; };
   HTMLDialogElement.prototype.close = function() { this.open = false; };
@@ -175,6 +180,156 @@ const held = {
 };
 const click = async (selector: string) => act(async () => host.querySelector<HTMLElement>(selector)!.click());
 const mode = ".transaction-mode input";
+
+async function openProd(table = false) {
+  vi.spyOn(api, "unlockWrites").mockImplementation(async (_, minutes) => ({
+    token: "temporary", remainingMs: (minutes || 5) * 60000, once: minutes === 0,
+  }));
+  vi.spyOn(api, "writeStatus").mockResolvedValue(295_000);
+  vi.spyOn(api, "lockWrites").mockResolvedValue(undefined);
+  await act(async () => root.render(<TestWorkbench key="prod" prod readOnly table={table}/>));
+  input = host.querySelector("textarea")!;
+}
+
+async function unlock() {
+  await click(".target-bar .readonly");
+  await click("dialog .danger");
+}
+
+it("keeps advisory row notices separate from the statements requiring confirmation", async () => {
+  vi.mocked(api.run).mockResolvedValueOnce({ ...warning, notices: [
+    { statement: 2, code: "ROW_NOTICE", message: "Statement 2 may affect 15 rows." },
+  ] });
+  await type(update + " DELETE FROM orders WHERE quantity > 5;");
+  await click(".toolbar .primary");
+  expect(host.querySelectorAll("dialog .impact-list li")).toHaveLength(1);
+  expect(host.querySelector("dialog .impact-notices")?.textContent).toContain("15 rows");
+});
+
+it("requires an explicit Prod unlock and acknowledges the actual count, never the estimate", async () => {
+  const finish = vi.spyOn(api, "finishTransaction").mockResolvedValue("committed");
+  await openProd();
+  expect(host.querySelector(mode)).toBeNull();
+  expect(host.textContent).toContain("History off");
+  await click(".target-bar .readonly");
+  await click("dialog footer button");
+  expect(api.unlockWrites).not.toHaveBeenCalled();
+  await unlock();
+  expect(api.unlockWrites).toHaveBeenCalledExactlyOnceWith("test", 0);
+  expect(host.querySelector(".temporary-writes")?.textContent).toContain("One batch");
+  vi.mocked(api.run).mockResolvedValueOnce({ ...warning, requiredTransaction: true })
+    .mockResolvedValueOnce({ ...held, transaction: { ...held.transaction, affected: 1205, overLimit: true } });
+  await type(update);
+  await click(".toolbar .primary");
+  expect(api.run).toHaveBeenCalledWith("test", update, false, undefined, false, "temporary");
+  expect(host.querySelector("dialog .danger")).toBeNull();
+  await click("dialog .primary");
+  expect(api.run).toHaveBeenLastCalledWith("test", update, false, "review", true, "temporary");
+  expect(host.querySelector(".over-limit")?.textContent).toContain((1205).toLocaleString());
+  await click(".transaction-bar .commit");
+  expect(host.querySelector<HTMLButtonElement>("dialog .danger")!.disabled).toBe(true);
+  await click(".limit-ack input");
+  await click("dialog footer button");
+  await click(".transaction-bar .commit");
+  await click("dialog .danger");
+  expect(finish).not.toHaveBeenCalled();
+  await click(".limit-ack input");
+  await click("dialog .danger");
+  expect(finish).toHaveBeenCalledExactlyOnceWith("test", "open", true, 1205);
+  expect(host.querySelector(".target-bar .readonly")).not.toBeNull();
+});
+
+it("keeps a timed grant after rollback, supports manual lock and revokes when switching connections", async () => {
+  await openProd();
+  await click(".target-bar .readonly");
+  await click(".access-options label:nth-of-type(3) input");
+  await click("dialog .danger");
+  expect(api.unlockWrites).toHaveBeenCalledWith("test", 15);
+  expect(host.querySelector(".temporary-writes")?.textContent).toContain("15:00");
+  vi.mocked(api.run).mockResolvedValueOnce(held);
+  vi.spyOn(api, "finishTransaction").mockResolvedValue("rolledBack");
+  await click(".toolbar .primary");
+  await click(".transaction-bar .primary");
+  await click(".temporary-writes");
+  expect(api.lockWrites).toHaveBeenCalledExactlyOnceWith("test", "temporary");
+  await unlock();
+  await act(async () => root.render(<TestWorkbench key="other"/>));
+  expect(api.lockWrites).toHaveBeenCalledTimes(2);
+  expect(host.querySelector(".temporary-writes")).toBeNull();
+});
+
+it("closes a stale SQL review when the backend expires the grant", async () => {
+  vi.useFakeTimers();
+  await openProd();
+  await unlock();
+  vi.mocked(api.run).mockResolvedValueOnce(warning);
+  await click(".toolbar .primary");
+  expect(host.querySelector(".sql-review")).not.toBeNull();
+  vi.mocked(api.writeStatus).mockResolvedValue(0);
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(host.querySelector(".sql-review")).toBeNull();
+  expect(host.querySelector(".target-bar .readonly")).not.toBeNull();
+  expect(api.run).toHaveBeenCalledTimes(1);
+});
+
+it("invalidates a stale Draft Diff preview, then holds the next draft until explicit commit and refresh", async () => {
+  const table = { schema: "public", name: "orders" };
+  const data = {
+    columns: ["id", "status"], rows: [["1", "pending"]], affected: 1, truncated: false,
+    editable: { table, primaryKey: ["id"], writable: ["status"] },
+  };
+  const browse = vi.spyOn(api, "browse").mockResolvedValueOnce(data).mockResolvedValue({ ...data, rows: [["1", "paid"]] });
+  const plan = { token: "stale", sql: update, rows: 1, requiredTransaction: true };
+  const preview = vi.spyOn(api, "preview").mockResolvedValueOnce(plan).mockResolvedValue({ ...plan, token: "fresh" });
+  const apply = vi.spyOn(api, "apply").mockResolvedValue({ affected: 1, transaction: held.transaction });
+  const finish = vi.spyOn(api, "finishTransaction").mockResolvedValue("committed");
+  await openProd(true);
+  await unlock();
+  await act(async () => {
+    host.querySelector("tbody td:last-child")!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  await act(async () => {
+    const cell = host.querySelector(".pg-grid-dialog textarea")!;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(cell, "paid");
+    cell.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click(".pg-grid-actions .pg-grid-primary");
+  await click(".pg-grid-tools .pg-grid-primary");
+  expect(preview).toHaveBeenCalledWith("test", table, ["id"], expect.any(Array), "temporary");
+  expect(host.querySelector(".pg-grid-dialog")?.textContent).toContain("Run in transaction");
+  vi.mocked(api.writeStatus).mockResolvedValueOnce(0);
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(host.querySelector(".pg-grid-dialog")).toBeNull();
+  expect(host.textContent).toContain("Unlock writes to review");
+  expect(apply).not.toHaveBeenCalled();
+  await unlock();
+  await click(".pg-grid-tools .pg-grid-primary");
+  await click(".pg-grid-actions .pg-grid-primary");
+  expect(apply).toHaveBeenCalledExactlyOnceWith("test", "fresh", false, "temporary");
+  expect(host.querySelector(".batch-impact")?.textContent).toContain("Draft Diff · 1 row affected");
+  expect(finish).not.toHaveBeenCalled();
+  expect(browse).toHaveBeenCalledTimes(1);
+  await click(".transaction-bar .commit");
+  await click("dialog .danger");
+  expect(finish).toHaveBeenCalledExactlyOnceWith("test", "open", true);
+  expect(browse).toHaveBeenCalledTimes(2);
+  expect(host.querySelector("tbody td:last-child")?.textContent).toBe("paid");
+  expect(host.querySelector(".temporary-writes")).toBeNull();
+});
+
+it("shows a notice without prompting and prevents autocommit above the mandatory review threshold", async () => {
+  vi.mocked(api.run).mockResolvedValueOnce({
+    status: "complete", results: [affected],
+    notices: [{ code: "ROW_NOTICE", statement: 1, message: "Above 10 rows" }],
+  }).mockResolvedValueOnce({ ...warning, requiredTransaction: true });
+  await click(".toolbar .primary");
+  expect(host.querySelector(".impact-notices")?.textContent).toContain("Above 10 rows");
+  expect(host.querySelector("dialog")).toBeNull();
+  await click(".toolbar .primary");
+  expect(host.querySelector("dialog .danger")).toBeNull();
+  expect(host.querySelector("dialog .primary")?.textContent).toContain("Run in transaction");
+  expect(host.querySelector(".impact-notices")).toBeNull();
+});
 
 it("distinguishes zero and unknown impact and never runs SQL on cancel", async () => {
   vi.mocked(api.run).mockResolvedValueOnce({

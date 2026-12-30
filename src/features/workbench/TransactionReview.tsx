@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { Clock3, Undo2 } from "lucide-react";
 import { api } from "../../api/client";
-import type { PendingTransaction, Profile, TransactionOutcome } from "../../api/types";
+import { defaultThresholds, type PendingTransaction, type Profile, type TransactionOutcome } from "../../api/types";
 import { ReviewDialog } from "./ReviewSql";
 
-export type HeldBatch = PendingTransaction & { sql: string };
+export type HeldBatch = PendingTransaction & { sql: string; draft?: boolean };
 
 export function TransactionReview({profile, batch, onEnd}: {
   profile: Profile; batch: HeldBatch; onEnd: (result: TransactionOutcome | null, error?: string) => void;
 }) {
   const { id } = profile;
-  const { token, sql } = batch;
+  const { token, sql, affected, overLimit } = batch;
   const [seconds, setSeconds] = useState(Math.ceil(batch.remainingMs / 1000));
   const [confirm, setConfirm] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const needsAck = overLimit && (!acknowledged || affected == null);
+  const count = affected == null ? "Row count unavailable" :
+    affected.toLocaleString() + (affected === 1 ? " row affected" : " rows affected") +
+    (batch.partial ? " · Additional changes not counted" : "");
   const [finishing, setFinishing] = useState("");
   const [error, setError] = useState("");
   const deadline = useRef(Date.now() + batch.remainingMs);
@@ -68,7 +73,7 @@ export function TransactionReview({profile, batch, onEnd}: {
   }, [id, token]);
 
   async function finish(commit: boolean) {
-    if (finishingNow.current) return;
+    if (finishingNow.current || (commit && needsAck)) return;
     if (commit && (Date.now() >= deadline.current || error || commitError.current)) {
       setConfirm(false);
       void sync();
@@ -79,7 +84,9 @@ export function TransactionReview({profile, batch, onEnd}: {
     setConfirm(false);
     setFinishing(commit ? "Committing…" : "Rolling back…");
     try {
-      const outcome = await api.finishTransaction(id, token, commit);
+      const outcome = commit && overLimit && affected != null
+        ? await api.finishTransaction(id, token, true, affected)
+        : await api.finishTransaction(id, token, commit);
       if (outcome === "expired" && commitError.current) onEnd(null, commitError.current);
       else onEnd(outcome);
     } catch (err) {
@@ -99,17 +106,26 @@ export function TransactionReview({profile, batch, onEnd}: {
       <span><Clock3 size={14}/>{finishing || (seconds ? "Auto-rollback in " + clock : "Checking transaction…")}</span>
       <div className="spacer"/>
       <button className="primary" onClick={() => finish(false)} disabled={!!finishing}><Undo2 size={14}/>Roll back</button>
-      <button className="commit" onClick={() => setConfirm(true)} disabled={!!finishing || !seconds || !!error}>Commit…</button>
+      <button className="commit" onClick={() => { setAcknowledged(false); setConfirm(true); }}
+        disabled={!!finishing || !seconds || !!error}>Commit…</button>
     </header>
+    {affected !== undefined && <div className={"batch-impact" + (overLimit ? " over-limit" : "")}>
+      <strong>{batch.draft ? "Draft Diff" : "Batch"} · {count}</strong>
+      {overLimit && " · Above the transaction threshold of " + (profile.thresholds ?? defaultThresholds).transaction.toLocaleString() + " rows."}
+    </div>}
     {error && <div role="alert" className="transaction-error">{error} Check the database before retrying.</div>}
     <pre className="transaction-sql" aria-label="Executed SQL">{sql}</pre>
     {confirm && <ReviewDialog title="Commit this transaction?" profile={profile} close={() => setConfirm(false)}>
-      <p>Review the affected rows in Results. Committing makes this batch permanent.</p>
+      <p>{affected !== undefined && <strong>{count}. </strong>}Committing makes this batch permanent.</p>
       <pre>{sql}</pre>
+      {overLimit && <label className="limit-ack">
+        <input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)}/>
+        I verified the {batch.partial ? "reported count" : "total"} of {affected?.toLocaleString()} affected {affected === 1 ? "row" : "rows"}.
+      </label>}
       <footer>
         <span>Auto-rollback in {clock}</span>
         <button autoFocus onClick={() => setConfirm(false)}>Back to results</button>
-        <button className="danger" onClick={() => finish(true)} disabled={!seconds || !!error}>Confirm commit</button>
+        <button className="danger" onClick={() => finish(true)} disabled={!seconds || !!error || needsAck}>Confirm commit</button>
       </footer>
     </ReviewDialog>}
   </>;

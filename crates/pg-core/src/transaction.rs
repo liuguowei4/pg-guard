@@ -6,8 +6,9 @@ use crate::{
     Profile,
 };
 use sqlparser::ast::{ObjectType, Statement};
-use std::{ops::Range, time::Duration};
+use std::{future::Future, ops::Range, time::Duration};
 use tokio::time::timeout;
+use tokio_postgres::Client;
 use tokio_util::sync::CancellationToken;
 
 pub struct Transaction(Session);
@@ -61,24 +62,10 @@ pub fn supported_batch(sql: &str) -> bool {
 }
 
 async fn execute(
-    session: &Session,
+    client: &Client,
     sql: &str,
     ranges: Vec<Range<usize>>,
 ) -> Result<BatchResult, String> {
-    let client = &session.client;
-    // Cap lock waits and provide a server-side backstop even if the UI or
-    // network goes away. Keep stricter timeout settings from the server.
-    client
-        .batch_execute(
-            "BEGIN;
-         SELECT pg_catalog.set_config(name, LEAST(NULLIF(setting::bigint, 0), cap)::text, true)
-         FROM pg_catalog.pg_settings
-         JOIN (VALUES ('idle_in_transaction_session_timeout', 125000), ('lock_timeout', 5000))
-           AS limits(name, cap) USING (name);
-         SAVEPOINT pg_guard_batch",
-        )
-        .await
-        .map_err(db_error)?;
     for range in &ranges {
         // Extended Parse rejects a second command hidden in a locally parsed
         // statement. Never execute split or AST-reformatted SQL.
@@ -118,26 +105,13 @@ pub async fn run(
     sql: &str,
     cancel: CancellationToken,
 ) -> Result<(BatchResult, Option<Transaction>), String> {
-    if profile.read_only {
-        return Err("Read-only mode does not allow a managed write transaction.".into());
-    }
     let ranges = checked_ranges(sql).ok_or(
         "Cannot run this SQL in a managed transaction. Remove transaction controls or unsupported commands.",
     )?;
-    let session = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => return Err("Query cancelled before execution.".into()),
-        result = connect(profile, password) => result?,
-    };
-    let result = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => {
-            session.cancel().await;
-            return Err("Query cancelled. The transaction was discarded.".into());
-        }
-        result = execute(&session, sql, ranges) => result,
-    };
-    let transaction = Transaction(session);
+    let transaction = Transaction::begin(profile, password, &cancel).await?;
+    let result = transaction
+        .cancellable(&cancel, execute(transaction.client(), sql, ranges))
+        .await;
     match result {
         Ok(batch) if batch.error.is_none() && !cancel.is_cancelled() => {
             Ok((batch, Some(transaction)))
@@ -154,6 +128,55 @@ pub async fn run(
 }
 
 impl Transaction {
+    /// Both the editor and Draft Diff keep the same private session until review.
+    pub(crate) async fn begin(
+        profile: &Profile,
+        password: Option<&str>,
+        cancel: &CancellationToken,
+    ) -> Result<Self, String> {
+        if profile.read_only {
+            return Err("Read-only mode does not allow a managed write transaction.".into());
+        }
+        let session = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err("Query cancelled before execution.".into()),
+            result = connect(profile, password) => result?,
+        };
+        let tx = Self(session);
+        // Keep stricter server limits. The idle timeout backs up the local
+        // deadline if the UI or network disappears while a decision is pending.
+        let begin = tx.client().batch_execute(
+            "BEGIN;
+             SELECT pg_catalog.set_config(name, LEAST(NULLIF(setting::bigint, 0), cap)::text, true)
+             FROM pg_catalog.pg_settings
+             JOIN (VALUES ('idle_in_transaction_session_timeout', 125000), ('lock_timeout', 5000))
+               AS limits(name, cap) USING (name);
+             SAVEPOINT pg_guard_batch",
+        );
+        tx.cancellable(cancel, async { begin.await.map_err(db_error) })
+            .await?;
+        Ok(tx)
+    }
+
+    pub(crate) fn client(&self) -> &Client {
+        &self.0.client
+    }
+
+    pub(crate) async fn cancellable<T>(
+        &self,
+        cancel: &CancellationToken,
+        operation: impl Future<Output = Result<T, String>>,
+    ) -> Result<T, String> {
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {
+                self.0.cancel().await;
+                Err("Query cancelled. The transaction was discarded.".into())
+            }
+            result = operation => result,
+        }
+    }
+
     pub fn is_closed(&self) -> bool {
         self.0.client.is_closed()
     }
@@ -195,6 +218,10 @@ mod tests {
             "SELECT 1; ROLLBACK; SELECT 2",
             "ABORT",
             "COMMIT AND CHAIN",
+            "UPDATE t SET x=1; END WORK AND CHAIN; SELECT 1",
+            "UPDATE t SET x=1; RELEASE SAVEPOINT pg_guard_batch",
+            "ROLLBACK TO SAVEPOINT pg_guard_batch",
+            "EXPLAIN COMMIT",
             "PREPARE TRANSACTION 'x'",
             "SAVEPOINT escape",
             "DO $$ BEGIN COMMIT; END $$",

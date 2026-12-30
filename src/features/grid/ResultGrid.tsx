@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowRight, Check, Copy, FileDiff, KeyRound, LockKeyhole, Pencil, Undo2 } from 'lucide-react'
-import type { Edit, QueryResult, Table } from '../../api/types'
+import type { DraftPreview, Edit, QueryResult, Table } from '../../api/types'
 import { exportText, rowHeight, stage, toEdits, visibleRows, type Cell, type Draft, type Format } from './grid'
 import './grid.css'
 
@@ -8,7 +8,7 @@ type Props = {
   result: QueryResult
   summary: string
   readOnly: boolean
-  onPreview: (edits: Edit[]) => Promise<string>
+  onPreview: (edits: Edit[]) => Promise<DraftPreview>
   onApply: (edits: Edit[]) => Promise<void>
   onDirtyChange: (dirty: boolean) => void
 }
@@ -16,9 +16,15 @@ type Props = {
 export function ResultGrid({ result, summary, readOnly, onPreview, onApply, onDirtyChange }: Props) {
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [editing, setEditing] = useState<Draft | null>(null)
-  const [review, setReview] = useState<{ edits: Edit[]; preview: Promise<string> } | null>(null)
+  const [review, setReview] = useState<{ edits: Edit[]; preview: Promise<DraftPreview> } | null>(null)
   const [feedback, setFeedback] = useState('')
   const editable = !readOnly && result.editable?.writable.length ? result.editable : null
+
+  // Keep staged edits in memory on expiry but never reopen an old preview
+  // or submit its confirmation after a new grant is issued.
+  useEffect(() => {
+    if (readOnly) { setEditing(null); setReview(null) }
+  }, [readOnly])
 
   useEffect(() => {
     if (!feedback) return
@@ -57,6 +63,7 @@ export function ResultGrid({ result, summary, readOnly, onPreview, onApply, onDi
           <FileDiff size={14} /> Review SQL ({drafts.length})
         </button>
         <button onClick={() => updateDrafts([])}><Undo2 size={14} /> Discard all</button>
+        {readOnly && <span>Unlock writes to review</span>}
       </> : editable ?
         <span><Pencil size={13} /> Double-click a cell to edit</span> :
         <span title={readOnly ? 'This connection is read-only' : 'Open a table with a primary key to edit rows'}>
@@ -240,15 +247,15 @@ function CellEditor({ name, value, original, onStage, onCancel }: {
 }
 
 function Review({ table, edits, preview, onApply, onCancel, onSuccess }: Pick<Props, 'onApply'> & {
-  table: Table; edits: Edit[]; preview: Promise<string>; onCancel: () => void; onSuccess: () => void
+  table: Table; edits: Edit[]; preview: Promise<DraftPreview>; onCancel: () => void; onSuccess: () => void
 }) {
-  const [sql, setSql] = useState('')
+  const [plan, setPlan] = useState<DraftPreview | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     let active = true
     preview.then(
-      text => { if (active) setSql(text) },
+      value => { if (active) setPlan(value) },
       err => { if (active) setError(String(err)) },
     )
     return () => { active = false }
@@ -275,12 +282,17 @@ function Review({ table, edits, preview, onApply, onCancel, onSuccess }: Pick<Pr
         <ins>{value === null ? 'NULL' : JSON.stringify(value)}</ins>
       </div>)}
     </div>
-    {sql ? <pre>{sql}</pre> : !error && <p>Preparing SQL…</p>}
+    {plan?.requiredTransaction && <p className="draft-impact">
+      {plan.rows.toLocaleString()} {plan.rows === 1 ? 'row' : 'rows'} targeted · Review the actual impact before committing.
+    </p>}
+    {plan ? <pre>{plan.sql}</pre> : !error && <p>Preparing SQL…</p>}
     {error && <div role="alert">{error}</div>}
     <div className="pg-grid-actions">
       <button disabled={busy} onClick={onCancel}>Back to drafts</button>
-      <button className="pg-grid-primary" disabled={!sql || !!error || busy} onClick={commit}>
-        <Check size={14} /> {busy ? 'Committing…' : 'Confirm & commit'}
+      <button className="pg-grid-primary" disabled={!plan?.sql || !!error || busy} onClick={commit}>
+        <Check size={14} /> {plan?.requiredTransaction
+          ? busy ? 'Running…' : 'Run in transaction'
+          : busy ? 'Committing…' : 'Confirm & commit'}
       </button>
     </div>
   </Dialog>

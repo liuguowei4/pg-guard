@@ -1,5 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import type { DbObject, Edit, HistoryEntry, Outcome, Profile, QueryResult, RelationDetails, Table, TransactionOutcome, Warning } from "./types";
+import type {
+  DbObject, DraftPreview, DraftResult, Edit, GrantMinutes, HistoryEntry, Outcome, Profile,
+  QueryResult, RelationDetails, Table, TransactionOutcome, Warning, WriteGrant,
+} from "./types";
 
 export const desktop = isTauri();
 const command = <T>(name: string, args?: Record<string, unknown>) =>
@@ -15,15 +18,21 @@ export const api = {
   describe: (id: string, { schema, name }: Table) =>
     command<RelationDetails>("describe_relation", {id, table: { schema, name }}),
   browse: (id: string, table: Table, index = false) => command<QueryResult>("browse_table", {id, table, index}),
-  run: (id: string, sql: string, record: boolean, token?: string, transaction = false) =>
-    command<Outcome>("run_query", {id, sql, record, token, ...(transaction && {transaction})}),
-  finishTransaction: (id: string, token: string, commit: boolean) =>
-    command<TransactionOutcome>("finish_transaction", {id, token, commit}),
+  unlockWrites: (id: string, minutes: GrantMinutes) => command<WriteGrant>("unlock_writes", {id, minutes}),
+  writeStatus: (id: string, grant: string) => command<number>("write_status", {id, grant}),
+  lockWrites: (id: string, grant: string) => command<void>("lock_writes", {id, grant}),
+  run: (id: string, sql: string, record: boolean, token?: string, transaction = false, grant?: string) =>
+    command<Outcome>("run_query", {id, sql, record, token, ...(transaction && {transaction}), ...(grant && {grant})}),
+  finishTransaction: (id: string, token: string, commit: boolean, acknowledgedRows?: number) =>
+    command<TransactionOutcome>("finish_transaction", {
+      id, token, commit, ...(commit && acknowledgedRows != null && {acknowledgedRows}),
+    }),
   transactionStatus: (id: string, token: string) => command<number>("transaction_status", {id, token}),
   cancel: () => command<void>("cancel_query"),
-  preview: (id: string, table: Table, primaryKey: string[], edits: Edit[]) =>
-    command<{sql:string;token:string}>("preview_diff", {id, table, primaryKey, edits}),
-  apply: (id: string, token: string, record: boolean) => command<number>("apply_diff", {id, token, record}),
+  preview: (id: string, table: Table, primaryKey: string[], edits: Edit[], grant?: string) =>
+    command<DraftPreview & {token:string}>("preview_diff", {id, table, primaryKey, edits, ...(grant && {grant})}),
+  apply: (id: string, token: string, record: boolean, grant?: string) =>
+    command<DraftResult>("apply_diff", {id, token, record, ...(grant && {grant})}),
   history: (id: string) => command<HistoryEntry[]>("query_history", {id}),
   clear: (id: string) => command<void>("clear_history", {id}),
 };

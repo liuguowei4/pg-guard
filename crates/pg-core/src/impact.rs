@@ -27,9 +27,14 @@ pub struct Estimate {
 }
 
 pub fn unavailable(warnings: &[Warning]) -> Vec<Estimate> {
+    unavailable_for(warnings, &BTreeSet::new())
+}
+
+fn unavailable_for(warnings: &[Warning], writes: &BTreeSet<usize>) -> Vec<Estimate> {
     warnings
         .iter()
         .map(|warning| warning.statement)
+        .chain(writes.iter().copied())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .map(|statement| Estimate {
@@ -47,9 +52,13 @@ enum Probe<'a> {
 }
 
 // WITH ... UPDATE is represented as a Query wrapping the write.
-fn outer_statement(stmt: &Statement) -> &Statement {
+pub(crate) fn outer_statement(stmt: &Statement) -> &Statement {
     if let Statement::Query(query) = stmt {
-        if let SetExpr::Update(dml) | SetExpr::Delete(dml) | SetExpr::Merge(dml) = &*query.body {
+        if let SetExpr::Update(dml)
+        | SetExpr::Delete(dml)
+        | SetExpr::Merge(dml)
+        | SetExpr::Insert(dml) = &*query.body
+        {
             return dml;
         }
     }
@@ -115,27 +124,29 @@ fn probe<'a>(stmt: &Statement, source: &'a str) -> Option<Probe<'a>> {
 // input estimates the rows visited by the write. Never add grandchildren,
 // InitPlans or SubPlans, which would double-count or include unrelated work.
 fn plan_rows(json: &Value) -> Option<u64> {
-    fn contains_write(node: &Value) -> bool {
-        node["Node Type"] == "ModifyTable"
-            || node["Plans"]
-                .as_array()
-                .is_some_and(|children| children.iter().any(contains_write))
+    // A SELECT over a writable CTE can put the only ModifyTable under a
+    // read node. Multiple writers cannot be attributed to a single target.
+    fn find_writer<'a>(node: &'a Value, found: &mut Option<&'a Value>) -> Option<()> {
+        if node["Node Type"] == "ModifyTable" && found.replace(node).is_some() {
+            return None;
+        }
+        if let Some(children) = node["Plans"].as_array() {
+            for child in children {
+                find_writer(child, found)?;
+            }
+        }
+        Some(())
     }
     let [item] = json.as_array()?.as_slice() else {
         return None;
     };
-    let plan = &item["Plan"];
-    if plan["Node Type"] != "ModifyTable"
-        || !matches!(plan["Operation"].as_str()?, "Update" | "Delete" | "Merge")
-    {
+    let mut writer = None;
+    find_writer(&item["Plan"], &mut writer)?;
+    let plan = writer?;
+    if !matches!(plan["Operation"].as_str()?, "Update" | "Delete" | "Merge") {
         return None;
     }
     let children = plan["Plans"].as_array()?;
-    // A modifying CTE can touch a completely different table. Do not present
-    // the outer write's row count as an estimate for the whole statement.
-    if children.iter().any(contains_write) {
-        return None;
-    }
     let mut inputs = children.iter().filter(|node| {
         matches!(
             node["Parent Relationship"].as_str(),
@@ -183,13 +194,34 @@ pub async fn estimate(
     warnings: &[Warning],
     cancel: CancellationToken,
 ) -> Vec<Estimate> {
-    let mut estimates = unavailable(warnings);
+    let statements = parse_for_audit(sql).unwrap_or_default();
+    estimate_for(
+        profile,
+        password,
+        sql,
+        warnings,
+        &statements,
+        &BTreeSet::new(),
+        cancel,
+    )
+    .await
+}
+
+/// Share the same session, probe count and timeout between syntax warnings
+/// and row thresholds. An UPDATE flagged by both is planned only once.
+pub(crate) async fn estimate_for(
+    profile: &Profile,
+    password: Option<&str>,
+    sql: &str,
+    warnings: &[Warning],
+    statements: &[Statement],
+    writes: &BTreeSet<usize>,
+    cancel: CancellationToken,
+) -> Vec<Estimate> {
+    let mut estimates = unavailable_for(warnings, writes);
     if estimates.is_empty() || cancel.is_cancelled() {
         return estimates;
     }
-    let Some(statements) = parse_for_audit(sql) else {
-        return estimates;
-    };
     let ranges = statement_ranges(sql);
     if ranges.len() != statements.len() {
         return estimates;
@@ -206,7 +238,12 @@ pub async fn estimate(
                 return None;
             }
             let i = item.statement.checked_sub(1)?;
-            let method = probe(statements.get(i)?, &sql[ranges[i].clone()])?;
+            let stmt = statements.get(i)?;
+            let source = &sql[ranges[i].clone()];
+            let method = probe(stmt, source).or_else(|| {
+                (writes.contains(&item.statement) && matches!(stmt, Statement::Query(_)))
+                    .then_some(Probe::Plan(source))
+            })?;
             Some((item, method))
         })
         .take(MAX_PROBES)

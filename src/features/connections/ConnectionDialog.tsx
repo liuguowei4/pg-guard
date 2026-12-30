@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, CircleAlert, Database, LoaderCircle, Plug, Trash2, X } from "lucide-react";
-import type { Environment, Profile } from "../../api/types";
+import { defaultThresholds, type Environment, type Profile } from "../../api/types";
 import "./connections.css";
 
 interface Props {
@@ -14,7 +14,7 @@ interface Props {
 const defaults: Profile = {
   id: "", name: "", group: "", environment: "Local",
   host: "localhost", port: 5432, database: "postgres", user: "postgres",
-  tls: false, guard: true, readOnly: false, hasPassword: false,
+  tls: false, guard: true, readOnly: false, hasPassword: false, thresholds: defaultThresholds,
 };
 const environments: Environment[] = ["Local", "Staging", "Prod"];
 type Action = "test" | "save" | "delete";
@@ -26,7 +26,8 @@ function localHost(host: string) {
 export function ConnectionDialog({ initial, onClose, onSave, onTest, onDelete }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  const [profile, setProfile] = useState(initial ?? defaults);
+  const [profile, setProfile] = useState<Profile>(() => initial?.environment === "Prod"
+    ? { ...initial, guard: true, readOnly: true } : initial ?? defaults);
   const [secret, setSecret] = useState("");
   const [clear, setClear] = useState(false);
   const [manualTls, setManualTls] = useState(false);
@@ -47,7 +48,8 @@ export function ConnectionDialog({ initial, onClose, onSave, onTest, onDelete }:
   const defaultName = `${profile.database}@${host}`;
   const targetChanged = initial && (host !== initial.host || profile.port !== initial.port ||
     profile.database !== initial.database || profile.user !== initial.user || profile.tls !== initial.tls);
-  const lockReadOnly = prod && (initial?.environment !== "Prod" || !!targetChanged);
+  const limits = profile.thresholds ?? defaultThresholds;
+  const invalidLimits = limits.notice > limits.confirm || limits.confirm > limits.transaction;
   const needsPassword = !!(initial?.hasPassword && targetChanged && !secret && !clear);
 
   function clearStatus() {
@@ -82,7 +84,7 @@ export function ConnectionDialog({ initial, onClose, onSave, onTest, onDelete }:
 
   async function run(action: Action) {
     if (busy) return;
-    if (action !== "delete" && (needsPassword || !form.current?.reportValidity())) return;
+    if (action !== "delete" && (needsPassword || invalidLimits || !form.current?.reportValidity())) return;
     setBusy(action);
     clearStatus();
     try {
@@ -181,12 +183,24 @@ export function ConnectionDialog({ initial, onClose, onSave, onTest, onDelete }:
                 onChange={e => change({ guard: e.target.checked })} /> SQL guard
             </label>
             <label className="connection-option">
-              <input type="checkbox" checked={lockReadOnly || profile.readOnly} disabled={lockReadOnly}
+              <input type="checkbox" checked={profile.readOnly} disabled={prod}
                 onChange={e => change({ readOnly: e.target.checked })} /> Read-only
             </label>
           </div>
-          {lockReadOnly && <small>Prod starts read-only. Edit this connection after saving to enable writes.</small>}
-          {prod && !lockReadOnly && !profile.readOnly && <small role="alert">Writes are enabled on production. SQL guard remains active.</small>}
+          {prod && <small>Prod stays read-only until you unlock writes in the workbench. Each write requires transaction review.</small>}
+          <fieldset className="connection-limits">
+            <legend>SQL guard · Row thresholds</legend>
+            <div className="connection-pair">
+              {([["notice", "Notify above"], ["confirm", "Confirm above"], ["transaction", "Transaction above"]] as const)
+                .map(([key, title]) => <label key={key}>{title}
+                  <input type="number" required min={0} max={1_000_000_000} step={1}
+                    value={Number.isNaN(limits[key]) ? "" : limits[key]}
+                    onChange={e => change({ thresholds: { ...limits, [key]: e.target.valueAsNumber } })} />
+                </label>)}
+            </div>
+            {invalidLimits ? <small role="alert">Use ascending thresholds. Equal values are allowed.</small>
+              : !profile.guard && <small>Enable SQL guard to apply these thresholds.</small>}
+          </fieldset>
           {!profile.tls && !localHost(host) && <small role="alert">TLS is off. Traffic to this host will be unencrypted.</small>}
           {initial && (targetChanged || profile.environment !== initial.environment) &&
             <small role="alert">Changing the target or environment clears this connection’s query history on save.</small>}

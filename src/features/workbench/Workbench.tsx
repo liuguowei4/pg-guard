@@ -4,10 +4,11 @@ import {
   Play, RefreshCw, ShieldCheck, ShieldOff, Square, Table2, Terminal, UnlockKeyhole,
 } from "lucide-react";
 import { api } from "../../api/client";
-import type { DbObject, Edit, Profile, ResultItem, TransactionOutcome } from "../../api/types";
+import type { DbObject, Edit, Profile, ResultItem, TransactionOutcome, Warning } from "../../api/types";
 import { History } from "./History";
 import { ReviewSql, type Review } from "./ReviewSql";
 import { TransactionReview, type HeldBatch } from "./TransactionReview";
+import { useWriteAccess, WriteAccess } from "./WriteAccess";
 import { selectedSql, SqlEditor } from "./SqlEditor";
 import { editorResults, resultCount, StatementResults, StatementStatus } from "./StatementResults";
 import "./workbench.css";
@@ -32,6 +33,7 @@ interface Result {
   active: number;
   failure?: string;
   rolledBack?: boolean;
+  notices?: Warning[];
   elapsed: number;
   key: number;
 }
@@ -51,14 +53,26 @@ export function Workbench({profile, objects, object, clearObject, sql, setSql, b
   const [transaction, setTransaction] = useState(false);
   const [pending, setPending] = useState<HeldBatch | null>(null);
   const [transactionError, setTransactionError] = useState("");
-  const draft = useRef<{token:string; edits:Edit[]} | null>(null);
+  const draft = useRef<{token:string; sql:string; edits:Edit[]} | null>(null);
   const locked = busy || dirty || !!pending;
-  const {id, readOnly} = profile;
+  const {id} = profile;
+  const prod = profile.environment === "Prod";
+  const access = useWriteAccess(id);
+  const grant = prod ? access.grant?.token : undefined;
+  const readOnly = prod ? !grant : profile.readOnly;
   const target = profile.user+"@"+profile.host+":"+profile.port+"/"+profile.database;
-  const guarded = profile.guard || profile.environment === "Prod";
+  const guarded = profile.guard || prod;
+
+  useEffect(() => {
+    if (prod && !grant) {
+      setReview(null);
+      draft.current = null;
+    }
+  }, [prod, grant]);
 
   async function execute(item: DbObject | null, confirmed?: Review, message = "") {
-    if (pending || (locked && !message)) return;
+    // Only the refresh after a completed Draft Diff bypasses the UI lock.
+    if (locked && !message) return;
     // Read the live range on either shortcut or click. Confirmation always
     // reuses the reviewed bytes, even if focus or the selection has moved.
     const liveSelection = selectedSql(editor.current);
@@ -78,23 +92,29 @@ export function Workbench({profile, objects, object, clearObject, sql, setSql, b
     setResult(null);
     const start = performance.now();
     try {
-      let output: Pick<Result, "items" | "active" | "failure" | "rolledBack">;
+      let output: Omit<Result, "elapsed" | "key">;
       if (item) {
         const grid = await api.browse(id, item, item.kind === "index");
         output = { items: [{ ...grid, command: null }], active: 0 };
       } else {
-        const managed = confirmed?.transaction ?? transaction;
-        const response = managed ? await api.run(id, batch, record, confirmed?.token, true)
+        // The backend distinguishes Prod reads from writes and enforces
+        // transaction review independently of the editor checkbox.
+        const managed = confirmed?.transaction ?? (!prod && transaction);
+        const response = grant ? await api.run(id, batch, record, confirmed?.token, managed, grant)
+          : managed ? await api.run(id, batch, record, confirmed?.token, true)
           : await api.run(id, batch, record, confirmed?.token);
         if (response.status === "warning") {
           setReview({ ...response, sql: batch, transaction: managed });
           return;
         }
         output = editorResults(response);
-        if (response.status === "complete" && response.transaction) {
-          setPending({ ...response.transaction, sql: batch });
-          setTransactionOpen(true);
-        } else if (managed && response.status === "failed") {
+        if (response.status === "complete") {
+          output.notices = response.notices;
+          if (response.transaction) {
+            setPending({ ...response.transaction, sql: batch });
+            setTransactionOpen(true);
+          }
+        } else if (managed || response.managed) {
           output.rolledBack = true;
         }
       }
@@ -107,6 +127,7 @@ export function Workbench({profile, objects, object, clearObject, sql, setSql, b
     } catch (err) {
       setError(String(err));
     } finally {
+      if (grant && !item) void access.sync();
       setBusy(false);
       setCancelling(false);
     }
@@ -115,6 +136,10 @@ export function Workbench({profile, objects, object, clearObject, sql, setSql, b
   function transactionEnded(outcome: TransactionOutcome | null, reason?: string) {
     setPending(null);
     setTransactionOpen(false);
+    if (grant) {
+      if (access.grant?.once) access.clear();
+      else void access.sync();
+    }
     if (outcome === null) {
       setTransactionError("Commit unconfirmed. Check the database before retrying. " + reason);
       return;
@@ -123,8 +148,10 @@ export function Workbench({profile, objects, object, clearObject, sql, setSql, b
       setTransactionError("Commit rejected. Transaction rolled back. " + outcome.rejected);
       return;
     }
-    setNotice(outcome === "committed" ? "Transaction committed" :
-      outcome === "expired" ? "Transaction expired · Rolled back" : "Transaction rolled back");
+    const message = outcome === "committed" ? "Transaction committed" :
+      outcome === "expired" ? "Transaction expired · Rolled back" : "Transaction rolled back";
+    if (pending?.draft && object) void execute(object, undefined, message);
+    else setNotice(message);
   }
 
   // A fresh object reference represents an explicit click, including refreshes.
@@ -139,22 +166,36 @@ export function Workbench({profile, objects, object, clearObject, sql, setSql, b
   async function preview(edits: Edit[]) {
     const meta = current && "editable" in current && current.editable;
     if (!meta || readOnly) throw new Error("This result is read-only.");
-    const response = await api.preview(id, meta.table, meta.primaryKey, edits);
-    draft.current = { token: response.token, edits };
-    return response.sql;
+    const { token, ...plan } = await api.preview(id, meta.table, meta.primaryKey, edits, grant);
+    draft.current = { token, sql: plan.sql, edits };
+    return plan;
   }
 
   async function apply(edits: Edit[]) {
-    if (!draft.current || draft.current.edits !== edits || !object) throw new Error("Review these changes again.");
-    const token = draft.current.token;
+    if (readOnly || !draft.current || draft.current.edits !== edits || !object) throw new Error("Review these changes again.");
+    const {token, sql} = draft.current;
     draft.current = null;
     setCommitting(true);
-    let count: number;
-    try { count = await api.apply(id, token, record); }
-    finally { setCommitting(false); }
-    // A failed refresh must not make a successful commit appear to have failed.
-    setDirty(false);
-    await execute(object, undefined, count + (count === 1 ? " row committed" : " rows committed"));
+    const start = performance.now();
+    try {
+      const response = await api.apply(id, token, record, grant);
+      setDirty(false);
+      if (typeof response === "number") {
+        // A failed refresh must not make a successful commit appear to have failed.
+        await execute(object, undefined, response + (response === 1 ? " row committed" : " rows committed"));
+        return;
+      }
+      setNotice("");
+      setPending({ ...response.transaction, affected: response.affected, sql, draft: true });
+      setTransactionOpen(true);
+      setResult({
+        key: start, elapsed: Math.round(performance.now() - start), active: 0,
+        items: [{ command: "UPDATE", affected: response.affected, rows: [], columns: [], truncated: false, editable: null }],
+      });
+    } finally {
+      if (grant) void access.sync();
+      setCommitting(false);
+    }
   }
 
   return <>
@@ -166,11 +207,13 @@ export function Workbench({profile, objects, object, clearObject, sql, setSql, b
         {guarded ? <ShieldCheck size={15} color="#108260"/> : <ShieldOff size={15}/>}
         {guarded ? "SQL guard" : "Guard off"}
       </button>
+      {prod ? <WriteAccess profile={profile} access={access} disabled={busy || committing || !!pending}/> :
       <button disabled={locked} onClick={edit} className={readOnly ? "readonly" : "writable"} title="Edit read-only mode">
         {readOnly ? <LockKeyhole size={14}/> : <UnlockKeyhole size={14}/>}
         {readOnly ? "Read-only" : "Writes enabled"}
-      </button>
+      </button>}
     </header>
+    {access.error && <div role="alert" className="transaction-error">{access.error}</div>}
     <section className="editor-section">
       {pending ? <TransactionReview key={pending.token} profile={profile} batch={pending} onEnd={transactionEnded}/> :
       <header className="toolbar">
@@ -178,12 +221,14 @@ export function Workbench({profile, objects, object, clearObject, sql, setSql, b
         <div className="spacer"/>
         {dirty && <em>Review or discard drafts to continue</em>}
         {!busy && !dirty && <span className="editor-shortcuts">Complete <kbd>Ctrl + Space</kbd></span>}
-        {!busy && !dirty && <label className="transaction-mode"
+        {!busy && !dirty && (prod ? <span className="required-review" title="All Prod writes require transaction review.">
+          <ShieldCheck size={14}/>Writes require review
+        </span> : <label className="transaction-mode"
           title={readOnly ? "This connection is read-only." : "After execution, review results for up to two minutes while locks may still be held. Rollback cannot undo sequence advances or external effects."}>
           <input type="checkbox" checked={transaction} disabled={readOnly}
             onChange={event => setTransaction(event.target.checked)}/>
           Run in transaction
-        </label>}
+        </label>)}
         {!busy && <kbd>Ctrl + Enter</kbd>}
         {busy ? <button onClick={cancel} disabled={cancelling} className="stop">
           <Square size={12} fill="currentColor"/>{cancelling ? "Cancelling…" : "Cancel"}
@@ -206,6 +251,9 @@ export function Workbench({profile, objects, object, clearObject, sql, setSql, b
       {object && <button aria-label="Reload object" title="Reload object" disabled={locked} onClick={() => execute(object)}><RefreshCw size={14}/></button>}
     </header>
     {transactionError && <div role="alert" className="transaction-error">{transactionError}</div>}
+    {!history && !!result?.notices?.length && <div className="impact-notices" role="status">
+      {result.notices.map((item, index) => <div key={index}>{item.message}</div>)}
+    </div>}
     <div className="result-panel">
       {history ? <History id={id} load={value => {
         editor.current?.setSelectionRange(0, 0);
@@ -229,13 +277,13 @@ export function Workbench({profile, objects, object, clearObject, sql, setSql, b
           {current.truncated && <strong>Display limit reached</strong>}
         </>}
         <span><Clock3 size={12}/>{result.elapsed} ms{(result.items.length > 1 || result.failure) && " total"}</span></>}
-      {committing && <span>Committing…</span>}
+      {committing && <span>Applying changes…</span>}
       <div className="spacer"/>
       <span>{record ? "Local history on" : "History off"}</span>
       <span>{profile.tls ? "TLS required" : "TLS off"}</span>
       <span>PostgreSQL</span>
     </footer>
-    {review && <ReviewSql profile={profile} review={review} close={() => setReview(null)}
+    {review && !readOnly && <ReviewSql profile={profile} review={review} close={() => setReview(null)}
       confirm={managed => execute(null, { ...review, transaction: managed })}/>}
   </>;
 }

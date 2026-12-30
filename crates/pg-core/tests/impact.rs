@@ -1,5 +1,5 @@
 //! Run only against the disposable PostgreSQL instance started by test-postgres.ps1.
-use pg_core::{guard, impact, postgres, Profile};
+use pg_core::{guard, impact, postgres, thresholds, Profile, RowThresholds};
 use tokio_util::sync::CancellationToken;
 
 #[tokio::test]
@@ -50,6 +50,28 @@ async fn estimate_warnings_in_place_without_executing_the_batch() {
         CancellationToken::new(),
     )
     .await;
+    let filtered = format!(
+        "UPDATE ONLY {table} SET label='changed' WHERE id > 0;
+         WITH old AS (DELETE FROM {table} WHERE id > 0 RETURNING id) SELECT * FROM old;
+         EXPLAIN DELETE FROM {table} WHERE id > 0"
+    );
+    let guarded = Profile {
+        guard: true,
+        thresholds: RowThresholds {
+            notice: 1,
+            confirm: 5,
+            transaction: 20,
+        },
+        ..profile.clone()
+    };
+    let review = thresholds::assess(
+        &guarded,
+        password,
+        &filtered,
+        guard::inspect(&filtered).unwrap(),
+        CancellationToken::new(),
+    )
+    .await;
     let check = format!("SELECT count(*) FROM {table} WHERE label='original'");
     let observed =
         postgres::query(&profile, password, &check, true, CancellationToken::new()).await;
@@ -64,6 +86,22 @@ async fn estimate_warnings_in_place_without_executing_the_batch() {
     .await
     .unwrap();
     assert_eq!(observed.unwrap().rows[0][0].as_deref(), Some("17"));
+    // Each estimate exceeds five, but only the combined estimate exceeds
+    // twenty. EXPLAIN does not contribute any writes to the batch.
+    assert_eq!(review.estimates.len(), 2);
+    for (item, statement) in review.estimates.iter().zip([1, 2]) {
+        assert_eq!(item.statement, statement);
+        assert!(matches!(item.rows, Some(11..=20)), "{item:?}");
+    }
+    assert!(review.require_transaction);
+    assert_eq!(
+        review
+            .warnings
+            .iter()
+            .map(|w| w.code.as_str())
+            .collect::<Vec<_>>(),
+        ["ROW_CONFIRM", "ROW_CONFIRM", "ROW_TRANSACTION"]
+    );
     let counts = estimates
         .iter()
         .map(|i| (i.statement, i.rows))

@@ -5,7 +5,8 @@ pub mod impact;
 pub mod policy;
 pub mod postgres;
 mod storage;
+pub mod thresholds;
 pub mod transaction;
 mod vault;
 
-pub use storage::{Environment, HistoryEntry, HistorySource, Profile, Store};
+pub use storage::{Environment, HistoryEntry, HistorySource, Profile, RowThresholds, Store};

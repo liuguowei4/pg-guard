@@ -11,7 +11,7 @@ const plan = { ...update, command: "EXPLAIN", columns: ["QUERY PLAN"], rows: [["
 function render(results: ResultItem[], active: number, failure?: string) {
   return renderToStaticMarkup(
     <StatementResults results={results} active={active} select={() => {}} failure={failure}
-      readOnly={false} onDirtyChange={() => {}} onPreview={async () => ""} onApply={async () => {}}/>,
+      readOnly={false} onDirtyChange={() => {}} onPreview={async () => { throw Error("No grid edits"); }} onApply={async () => {}}/>,
   );
 }
 

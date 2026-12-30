@@ -26,6 +26,8 @@
   &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.3.0">v0.3.0 预发布说明</a>
 </p>
 
+> **v0.4.0 开发版** · [从源码构建](#开发)即可体验 [Prod 临时写入授权、影响行数阈值和强制事务复核](#生产护栏)。上方 Windows 下载仍为 v0.3.0。
+
 <details>
 <summary>Windows 安装与校验</summary>
 
@@ -84,7 +86,7 @@ SET unit_price = 34.90;
 
 生成的 `UPDATE` 会同时核对主键和原价。若其他人已改过价格，这条更新就无法匹配。只要任意一条更新影响的行数不等于 1，整批修改就会回滚。
 
-- **Confirm & commit** 会在一个事务中提交所有暂存修改。同一行的多个单元格修改会合并为一条 `UPDATE`。本例提交后，表格自动刷新，显示新价格和 `1 row committed` 提示。
+- 在这个 Local 示例中，**Confirm & commit** 会在一个事务中提交所有暂存修改。同一行的多个单元格修改会合并为一条 `UPDATE`。提交后，表格自动刷新，显示新价格和 `1 row committed` 提示。
 - **Back to drafts** 会保留暂存内容。再点 **Discard all** 即可放弃修改，不写入 PostgreSQL，也不新增历史记录。
 
 ## 在本地体验
@@ -152,11 +154,33 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 | --- | --- | --- | --- |
 | Local | 默认开启 | 可选 | 开启 |
 | Staging | 默认开启 | 可选 | 开启 |
-| Prod | 强制开启 | 默认开启 | 关闭 |
+| Prod | 强制开启 | 保存为只读，可临时解锁 | 关闭 |
 
-- 新建 Prod 连接、修改生产连接目标或从其他环境切到 Prod 时，后端强制开启只读。保存后可再次编辑连接，取消 **Read-only** 以允许写入。只读模式只允许一条可识别的读取语句，先经 PostgreSQL 预检查，再在[只读事务](https://www.postgresql.org/docs/current/sql-set-transaction.html)中执行。
+### v0.4.0 · Prod 临时写入授权
+
+开发版将所有 Prod 连接保存为只读，包括升级前已允许写入的连接。在工作台点击 **Read-only · Unlock**，核对目标后，可授权执行**一个批次**（**One batch**，5 分钟内有效），也可临时开启 **5、15 或 30 分钟**的写入权限。点击 **Lock now** 可提前恢复只读。授权只保存在 Rust 后端内存中，切换连接或关闭应用后失效。
+
+解锁后，只有单条可识别的只读语句可免事务复核。Prod 写入（包括 **Draft Diff**）必须在事务中执行。核对 **Uncommitted** 状态下的执行结果后，选择 **Roll back** 回滚或 **Commit… → Confirm commit** 提交。复核时间取 **120 秒**和授权剩余时间中的较短者。授权到期时，后端会取消仍在执行的写入，或回滚待确认的事务。不支持事务复核的批次会被拒绝。
+
+### v0.4.0 · 影响行数阈值
+
+开启 SQL 护栏后，即使带有 `WHERE` 条件，PG Guard 也会预估 `UPDATE`、`DELETE` 和 `MERGE` 的影响行数。护栏逐条检查，并对同一批次中可用的预估值求和。两条语句修改同一行会计为两次。可在每个连接的 **SQL guard · Row thresholds** 中单独设置阈值。
+
+| 默认阈值 | 超过阈值时的处理 |
+| --- | --- |
+| 10 行 | 提示影响范围，不中断执行 |
+| 100 行 | 执行前要求二次确认 |
+| 1,000 行 | 提交前强制事务复核 |
+
+按触发的最高级别处理。三个阈值均为 0 至 1,000,000,000 的整数，须从小到大设置，允许相等。在 Prod 中，上述写入无法预估时也需确认。
+
+Draft Diff 预览按主键分组统计行数。开启护栏时，如果行数超过最高阈值，也必须复核事务。在托管事务中，如果数据库返回的实际写入行数超过最高阈值，提交前还需勾选确认已核对行数。
+
+### 其他保护
+
+- 只读模式只允许一条可识别的读取语句，先经 PostgreSQL 预检查，再在[只读事务](https://www.postgresql.org/docs/current/sql-set-transaction.html)中执行。
 - 解析器逐条检查 SQL，包括 CTE 中的写入。启用护栏后，无 WHERE 的 UPDATE 和 DELETE、明显恒真的条件、DROP、TRUNCATE、ALTER TABLE 和无法解析的 SQL 都会要求复核。确认仅适用于当前连接和本次操作，五分钟内有效，只能使用一次，无法覆盖只读限制。
-- **默认情况下，编辑器中带过滤条件的写入可能直接提交，无需确认。** Draft Diff 只针对表格编辑。动态 SQL、自定义函数、扩展、触发器和复杂条件的影响无法完全静态判断。生产环境请同时采用最小权限账号并维护备份。
+- **Local 和 Staging 中带过滤条件的写入仍可能直接提交，无需确认。** 动态 SQL、自定义函数、扩展、触发器和复杂条件的影响无法完全静态判断。生产环境请同时采用最小权限账号并维护备份。
 - 任意 SQL 的结果、视图、无可用主键的表在网格中只读。支持编辑带单列或复合主键且没有继承子表的普通基表。主键、生成列、标识列及无写权限的列不可编辑。提交时重新检查主键、写权限和被修改单元格的原值。UPDATE 使用参数绑定，每条必须恰好影响一行，冲突时整批回滚。提交期间断线或取消结果未知时，应先核对数据库状态再重试。
 
 ### 影响行数预估与回滚
@@ -183,7 +207,7 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 
 此模式支持查询、常见写入和部分 DDL。批次中若包含不支持的语句或 `BEGIN`、`COMMIT` 等显式事务命令，PG Guard 会拒绝执行。
 
-执行成功后，状态会显示为 **Uncommitted**。此时事务可能仍持有锁，请查看 **Results**，在 **120 秒**内选择 **Roll back** 或 **Commit… → Confirm commit**。执行出错、取消执行或等待确认超时都会回滚整批 SQL。回滚无法撤销已提交的修改、序列递增或外部副作用。Draft Diff 仍在点击 **Confirm & commit** 后直接提交。
+执行成功后，状态会显示为 **Uncommitted**。此时事务可能仍持有锁，请查看 **Results**，在倒计时结束前选择 **Roll back** 或 **Commit… → Confirm commit**。执行出错、取消执行或等待确认超时都会回滚整批 SQL。回滚无法撤销已提交的修改、序列递增或外部副作用。
 
 **试一次回滚。** 在[本地临时测试库](#在本地体验)中先勾选 **Run in transaction**，再执行下面这条带过滤条件的更新。
 
@@ -195,11 +219,13 @@ RETURNING product_id, product_name, stock;
 
 结果中库存为 `85`。点击 **Roll back**，从 **Explorer** 重新打开 `public.products`，确认库存仍为 `86`。
 
+**在本地验证 v0.4.0 的 Prod 护栏。** 为同一个临时测试库再建一个连接，标为 **Prod**，三个阈值都设为 `0`。只读时上面的更新会被拒绝。选择 **One batch** 解锁，确认护栏警告后核对未提交的那一行。点击 **Roll back**，确认库存仍为 `86`，连接已恢复只读。
+
 ## 本地数据
 
 SQLite 保存连接信息、分组、环境标签以及每个连接最近 100 条历史记录。Windows 路径为 `%LOCALAPPDATA%\dev.pgguard.desktop\pg-guard.sqlite3`，其他系统使用对应的本地应用数据目录。
 
-**History** 中的会话开关同时控制 **SQL editor** 和 **Draft Diff**。草稿经确认并执行后，整笔事务保存为一条记录，包含预览时的 SQL、耗时和成功或失败状态。预览、放弃草稿、取消查询和未通过校验的确认都不会新增记录。升级前的历史统一标为 **SQL editor**。点击记录只会将 SQL 载入编辑器，若再次执行则遵循手写 SQL 的规则。
+**History** 中的会话开关同时控制 **SQL editor** 和 **Draft Diff**。符合保存条件的草稿事务最多新增一条记录，包含预览时的 SQL、耗时和成功或失败状态。预览、放弃草稿、取消查询、未通过校验的确认、手动回滚和复核超时都不会新增记录。升级前的历史统一标为 **SQL editor**。点击记录只会将 SQL 载入编辑器，若再次执行则遵循手写 SQL 的规则。
 
 **SQL 历史为明文**，可能包含单元格的新旧值。应用会跳过超过 64 KiB 或含有常见密钥标记的 SQL，但无法识别所有敏感内容。可在 **History** 中关闭本次会话的记录或清空历史。更改连接目标、切换环境或删除连接会清除相关历史。未提交的草稿仅保存在内存中，关闭窗口后丢弃。
 
@@ -307,14 +333,14 @@ cargo test --workspace --locked
 .\scripts\test-postgres.ps1
 ```
 
-脚本会在本机随机端口启动独立的临时集群，运行测试后清理。测试使用临时系统凭据和内存历史库，覆盖八条 SQL 全部成功、每个位置分别失败、保留已完成结果、逐条跳过、权限错误、影响行数预估、提交、回滚以及每批只新增一条历史。
+脚本会在本机随机端口启动独立的临时集群，运行测试后清理。测试使用临时系统凭据和内存历史库，覆盖八条 SQL 全部成功、每个位置分别失败、保留已完成结果、逐条跳过、权限错误、Prod 写入授权、影响行数阈值、事务复核、Draft Diff 提交与回滚以及每批只新增一条历史。
 
 若已有 127.0.0.1 上**独立且可以丢弃**的测试集群，使用 postgres 数据库和 postgres 用户，设置 `PG_GUARD_TEST_PORT` 及可选的 `PG_GUARD_TEST_PASSWORD` 后执行 `cargo test --workspace --locked -- --ignored`。可通过 `PG_GUARD_TEST_DATABASE` 单独指定桌面 IPC 测试所用的数据库。不要使用生产凭据或共享数据库。
 
 ### 目录职责
 
 - `src-tauri/` 负责窗口启动、打开 SQLite、注册 IPC 和管理查询取消状态。
-- `crates/pg-core/src/` 分为连接配置与历史（`storage`）、系统凭据（`vault`）、PostgreSQL 会话与系统目录（`postgres`）、语法树检查（`guard`）、确认策略（`policy`）、影响行数预估（`impact`）、编辑器事务（`transaction`）和表格编辑（`diff`）。
+- `crates/pg-core/src/` 分为连接配置与历史（`storage`）、系统凭据（`vault`）、PostgreSQL 会话与系统目录（`postgres`）、语法树检查（`guard`）、确认策略（`policy`）、影响行数预估（`impact`）、行数阈值（`thresholds`）、事务复核（`transaction`）和表格编辑（`diff`）。
 - `src/api/` 封装带类型的 IPC 调用，`src/features/` 按连接、对象树、工作台和虚拟网格拆分。后续可在会话创建处加入 SSH 隧道，在网格内接入 JSONB 树编辑器，通过独立系统目录查询扩展锁链监控。
 
 采用 [MIT 许可证](LICENSE)。

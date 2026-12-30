@@ -12,6 +12,23 @@ pub enum Environment {
     Prod,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RowThresholds {
+    pub notice: u64,
+    pub confirm: u64,
+    pub transaction: u64,
+}
+
+impl Default for RowThresholds {
+    fn default() -> Self {
+        Self {
+            notice: 10,
+            confirm: 100,
+            transaction: 1000,
+        }
+    }
+}
+
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
@@ -27,10 +44,19 @@ pub struct Profile {
     pub guard: bool,
     pub read_only: bool,
     pub has_password: bool,
+    #[serde(default)]
+    pub thresholds: RowThresholds,
 }
 
 impl Profile {
     fn validate(&self) -> Result<(), String> {
+        let t = self.thresholds;
+        if t.notice > t.confirm || t.confirm > t.transaction || t.transaction > 1_000_000_000 {
+            return Err(
+                "Row limits must satisfy 0 ≤ notice ≤ confirmation ≤ transaction ≤ 1,000,000,000."
+                    .into(),
+            );
+        }
         if self.port == 0
             || [&self.name, &self.host, &self.user, &self.database]
                 .iter()
@@ -69,9 +95,14 @@ impl Profile {
             user: row.get(6)?,
             tls: row.get(7)?,
             environment,
-            guard: row.get(9)?,
-            read_only: row.get(10)?,
+            guard: environment == Environment::Prod || row.get(9)?,
+            read_only: environment == Environment::Prod || row.get(10)?,
             has_password: row.get(11)?,
+            thresholds: RowThresholds {
+                notice: row.get(12)?,
+                confirm: row.get(13)?,
+                transaction: row.get(14)?,
+            },
         })
     }
 }
@@ -95,11 +126,34 @@ pub struct HistoryEntry {
 }
 
 pub struct Store(Connection);
-const COLUMNS: &str =
-    "id,name,group_name,host,port,db,username,tls,environment,guard,read_only,has_password";
+const COLUMNS: &str = "id,name,group_name,host,port,db,username,tls,environment,guard,read_only,has_password,notice_rows,confirm_rows,transaction_rows";
 
 fn storage_error(_: rusqlite::Error) -> String {
     "Cannot access the local SQLite database.".into()
+}
+
+fn migrate_profiles(db: &Connection) -> rusqlite::Result<()> {
+    let tx = db.unchecked_transaction()?;
+    let defaults = RowThresholds::default();
+    for (column, value) in [
+        ("notice_rows", defaults.notice),
+        ("confirm_rows", defaults.confirm),
+        ("transaction_rows", defaults.transaction),
+    ] {
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('profiles') WHERE name=?)",
+            [column],
+            |row| row.get(0),
+        )?;
+        if !exists {
+            tx.execute_batch(&format!(
+                "ALTER TABLE profiles ADD COLUMN {column} INTEGER NOT NULL DEFAULT {value}"
+            ))?;
+        }
+    }
+    // No saved profile, including one unlocked in an older release, is a grant.
+    tx.execute("UPDATE profiles SET guard=1,read_only=1 WHERE environment='Prod' AND (guard<>1 OR read_only<>1)", [])?;
+    tx.commit()
 }
 
 fn migrate_history(db: &Connection) -> rusqlite::Result<()> {
@@ -137,6 +191,7 @@ impl Store {
              );
              CREATE INDEX IF NOT EXISTS profile_history ON history(profile,id);"
         ).map_err(storage_error)?;
+        migrate_profiles(&db).map_err(storage_error)?;
         migrate_history(&db).map_err(storage_error)?;
         Ok(Self(db))
     }
@@ -206,23 +261,20 @@ impl Store {
         }
         if p.environment == Environment::Prod {
             p.guard = true;
-            if old
-                .as_ref()
-                .is_none_or(|q| q.environment != Environment::Prod || !q.same_target(&p))
-            {
-                p.read_only = true;
-            }
+            p.read_only = true;
         }
         let had_secret = old.as_ref().is_some_and(|q| q.has_password);
         p.has_password = password.as_ref().map_or(had_secret, |s| !s.is_empty());
         let tx = self.0.transaction().map_err(storage_error)?;
         tx.execute(
             &format!(
-                "INSERT INTO profiles ({COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                "INSERT INTO profiles ({COLUMNS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET name=excluded.name, group_name=excluded.group_name,
             host=excluded.host, port=excluded.port, db=excluded.db, username=excluded.username,
             tls=excluded.tls, environment=excluded.environment, guard=excluded.guard,
-            read_only=excluded.read_only, has_password=excluded.has_password"
+            read_only=excluded.read_only, has_password=excluded.has_password,
+            notice_rows=excluded.notice_rows, confirm_rows=excluded.confirm_rows,
+            transaction_rows=excluded.transaction_rows"
             ),
             params![
                 p.id,
@@ -236,7 +288,10 @@ impl Store {
                 format!("{:?}", p.environment),
                 p.guard,
                 p.read_only,
-                p.has_password
+                p.has_password,
+                p.thresholds.notice,
+                p.thresholds.confirm,
+                p.thresholds.transaction
             ],
         )
         .map_err(storage_error)?;
@@ -389,13 +444,49 @@ mod tests {
         p.read_only = false;
         p.guard = false;
         let p = db.save(p, None).unwrap();
-        assert!(!p.read_only && p.guard);
+        assert!(p.read_only && p.guard);
         assert_eq!(db.list().unwrap(), vec![p.clone()]);
         let changed = Profile {
             host: "another.host".into(),
             ..p
         };
         assert!(db.save(changed, None).unwrap().read_only);
+    }
+
+    #[test]
+    fn upgrade_locks_old_prod_profiles_and_keeps_per_connection_limits() {
+        let mut db = Store::open(Path::new(":memory:")).unwrap();
+        let mut local = db.save(local(), None).unwrap();
+        let prod = db
+            .save(
+                Profile {
+                    id: String::new(),
+                    environment: Environment::Prod,
+                    ..local.clone()
+                },
+                None,
+            )
+            .unwrap();
+        db.0.execute_batch(
+            "ALTER TABLE profiles DROP COLUMN notice_rows;
+                            ALTER TABLE profiles DROP COLUMN confirm_rows;
+                            ALTER TABLE profiles DROP COLUMN transaction_rows;
+                            UPDATE profiles SET read_only=0, guard=0 WHERE environment='Prod'",
+        )
+        .unwrap();
+        migrate_profiles(&db.0).unwrap();
+        assert_eq!(db.profile(&prod.id).unwrap(), prod);
+        assert_eq!(db.profile(&local.id).unwrap(), local);
+        local.thresholds = RowThresholds {
+            notice: 0,
+            confirm: 2,
+            transaction: 3,
+        };
+        db.save(local.clone(), None).unwrap();
+        migrate_profiles(&db.0).unwrap();
+        assert_eq!(db.profile(&local.id).unwrap(), local);
+        local.thresholds.transaction = 1;
+        assert!(db.save(local, None).is_err());
     }
 
     #[test]

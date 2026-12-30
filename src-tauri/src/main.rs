@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod grants;
 #[cfg(test)]
 mod ipc_tests;
 mod transactions;
@@ -12,6 +13,9 @@ fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
         list_profiles,
         inspect_sql,
         save_profile,
+        unlock_writes,
+        lock_writes,
+        write_status,
         delete_profile,
         test_profile,
         run_query,

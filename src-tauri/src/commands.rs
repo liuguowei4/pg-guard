@@ -1,12 +1,15 @@
-use crate::transactions::{Ticket, Transactions, REVIEW_TIME};
+use crate::{
+    grants::{Authorization, Grants, WriteAccess},
+    transactions::{Review, Ticket, Transactions, REVIEW_TIME},
+};
 use pg_core::{
     catalog::{self, RelationDetails},
     diff::{self, Edit},
-    guard::{statement_commands, statement_ranges, Warning},
-    impact::{self, Estimate},
+    guard::{check_read_only, statement_commands, statement_ranges, Warning},
+    impact::Estimate,
     policy::{Draft, Policy},
     postgres::{self, ErrorLocation, Object, QueryResult, Table},
-    transaction, HistoryEntry, HistorySource, Profile, Store,
+    thresholds, transaction, Environment, HistoryEntry, HistorySource, Profile, Store,
 };
 use serde::Serialize;
 use std::sync::{Mutex, MutexGuard};
@@ -19,6 +22,7 @@ pub struct Desktop {
     policy: Mutex<Policy>,
     running: Mutex<Option<CancellationToken>>,
     transactions: Transactions,
+    grants: Grants,
 }
 
 impl Desktop {
@@ -34,6 +38,7 @@ impl Desktop {
             policy: Mutex::default(),
             running: Mutex::default(),
             transactions: Transactions::default(),
+            grants: Grants::default(),
         }
     }
     fn db(&self) -> Result<MutexGuard<'_, Store>, String> {
@@ -103,6 +108,29 @@ pub async fn list_profiles(state: State<'_, Desktop>) -> Result<Vec<Profile>, St
     state.db()?.list()
 }
 
+#[tauri::command]
+pub async fn unlock_writes(
+    state: State<'_, Desktop>,
+    id: String,
+    minutes: u8,
+) -> Result<Authorization, String> {
+    let _exclusive = state.begin()?;
+    let profile = state.db()?.profile(&id)?;
+    *state.policy()? = Policy::default();
+    state.grants.unlock(&profile, minutes)
+}
+
+#[tauri::command]
+pub fn write_status(state: State<'_, Desktop>, id: String, grant: String) -> Result<u64, String> {
+    state.grants.status(&id, &grant)
+}
+
+#[tauri::command]
+pub fn lock_writes(state: State<'_, Desktop>, id: String, grant: String) -> Result<(), String> {
+    // A late cleanup from the previous view cannot revoke a newer authorization.
+    state.grants.revoke(Some((&id, &grant)))
+}
+
 /// Offline preview only. Actual execution independently rechecks the saved policy.
 #[tauri::command]
 pub async fn inspect_sql(sql: String) -> Result<Vec<Warning>, String> {
@@ -120,6 +148,7 @@ pub async fn save_profile(
 ) -> Result<Profile, String> {
     let _exclusive = state.begin()?;
     *state.policy()? = Policy::default();
+    state.grants.revoke(None)?;
     state.db()?.save(profile, password)
 }
 
@@ -127,6 +156,7 @@ pub async fn save_profile(
 pub async fn delete_profile(state: State<'_, Desktop>, id: String) -> Result<(), String> {
     let _exclusive = state.begin()?;
     *state.policy()? = Policy::default();
+    state.grants.revoke(None)?;
     state.db()?.delete(&id)
 }
 
@@ -207,10 +237,13 @@ fn locate_failure(
 pub enum Outcome {
     Complete {
         results: Vec<StatementResult>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notices: Vec<Warning>,
         #[serde(skip_serializing_if = "Option::is_none")]
         transaction: Option<Ticket>,
     },
     Failed {
+        managed: bool,
         results: Vec<StatementResult>,
         error: String,
         failed: Option<StatementSource>,
@@ -218,11 +251,37 @@ pub enum Outcome {
     },
     Warning {
         warnings: Vec<Warning>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        notices: Vec<Warning>,
         token: String,
         estimates: Vec<Estimate>,
         #[serde(rename = "canTransact")]
         can_transact: bool,
+        #[serde(rename = "requiredTransaction")]
+        required_transaction: bool,
     },
+}
+
+// Sum PostgreSQL's DML completion tags, never the number of displayed rows.
+// DDL, modifying CTEs and EXPLAIN ANALYZE may not report the full write count.
+fn affected_rows(sql: &str, results: &[StatementResult]) -> (Option<u64>, bool) {
+    let mut partial = thresholds::has_unreported_writes(sql);
+    let mut total: Option<u64> = None;
+    for result in results {
+        match result.command.unwrap_or_default() {
+            "UPDATE" | "DELETE" | "INSERT" | "MERGE" => {
+                total = Some(
+                    total
+                        .unwrap_or_default()
+                        .saturating_add(result.data.affected),
+                );
+            }
+            "SELECT" | "SHOW" | "EXPLAIN" | "TABLE" | "VALUES" => (),
+            _ => partial = true,
+        }
+    }
+    // A statement with no count must never mask an already-known overrun.
+    (total, partial)
 }
 
 #[tauri::command]
@@ -233,45 +292,79 @@ pub async fn run_query(
     token: Option<String>,
     record: bool,
     transaction: Option<bool>,
+    grant: Option<String>,
 ) -> Result<Outcome, String> {
     let task = state.begin()?;
-    let profile = state.db()?.profile(&id)?;
-    let managed = transaction.unwrap_or(false);
-    let review = state
-        .policy()?
-        .authorize_run(&profile, &sql, token.as_deref(), managed)?;
-    if managed && !transaction::supported_batch(&sql) {
-        return Err("This batch cannot run in a managed transaction. Remove transaction controls or unsupported commands.".into());
+    if sql.trim().is_empty() || sql.len() > 1024 * 1024 || sql.contains('\0') {
+        return Err("Enter SQL up to 1 MiB without NUL characters.".into());
     }
-    if let Some((warnings, token)) = review {
-        let password = state.db()?.password(&profile);
-        let estimates = match password {
-            Ok(password) => {
-                impact::estimate(
-                    &profile,
-                    password.as_deref(),
-                    &sql,
-                    &warnings,
-                    task.cancel.clone(),
-                )
-                .await
-            }
-            Err(_) => impact::unavailable(&warnings),
-        };
+    let saved = state.db()?.profile(&id)?;
+    let mut profile = saved.clone();
+    let mut grant = state.grants.authorize(&mut profile, grant.as_deref())?;
+    let mut managed = transaction.unwrap_or(false);
+    if grant.is_some() && check_read_only(&sql).is_ok() {
+        // Even while unlocked, a single read uses BEGIN READ ONLY and does
+        // not consume one operation. Side-effecting functions cannot write.
+        profile.read_only = true;
+        grant = None;
+        managed = false;
+    }
+    let mut required = profile.environment == Environment::Prod && !profile.read_only;
+    managed |= required;
+    let warnings = state
+        .policy()?
+        .check_run(&profile, &sql, token.as_deref(), managed)?;
+    let password = state.db()?.password(&profile)?;
+    let mut notices = Vec::new();
+    if token.is_none() && !profile.read_only && profile.guard {
+        let assessment = thresholds::assess(
+            &profile,
+            password.as_deref(),
+            &sql,
+            warnings,
+            task.cancel.clone(),
+        )
+        .await;
         if task.cancel.is_cancelled() {
             return Err("Review cancelled. No statements executed.".into());
         }
-        return Ok(Outcome::Warning {
-            warnings,
-            token,
-            estimates,
-            can_transact: managed || transaction::supported_batch(&sql),
-        });
+        if let Some(grant) = &grant {
+            grant.check()?;
+        }
+        required |= assessment.require_transaction;
+        managed |= required;
+        if !assessment.warnings.is_empty() {
+            let can_transact = transaction::supported_batch(&sql);
+            if managed && !can_transact {
+                return Err(
+                    "Transaction review required. Remove transaction controls or unsupported SQL."
+                        .into(),
+                );
+            }
+            let token = state.policy()?.review_run(&profile, &sql, managed);
+            return Ok(Outcome::Warning {
+                warnings: assessment.warnings,
+                notices: assessment.notices,
+                token,
+                estimates: assessment.estimates,
+                can_transact,
+                required_transaction: required,
+            });
+        }
+        notices = assessment.notices;
     }
-    let password = state.db()?.password(&profile)?;
+    if managed && !transaction::supported_batch(&sql) {
+        return Err("This batch cannot run in a managed transaction. Remove transaction controls or unsupported commands.".into());
+    }
+    let access = WriteAccess::start(grant)?;
     let start = Instant::now();
     let execution = if managed {
-        transaction::run(&profile, password.as_deref(), &sql, task.cancel.clone()).await
+        WriteAccess::run(
+            &access,
+            &task.cancel,
+            transaction::run(&profile, password.as_deref(), &sql, task.cancel.clone()),
+        )
+        .await
     } else {
         postgres::query_batch(
             &profile,
@@ -297,7 +390,7 @@ pub async fn run_query(
         labels.clear();
     }
     let completed = batch.results.len();
-    let results = batch
+    let results: Vec<_> = batch
         .results
         .into_iter()
         .enumerate()
@@ -316,6 +409,7 @@ pub async fn run_query(
                 None => (None, Vec::new()),
             };
             Outcome::Failed {
+                managed,
                 results,
                 error: error.message,
                 failed,
@@ -327,11 +421,17 @@ pub async fn run_query(
                 if task.cancel.is_cancelled() {
                     return Err("Query cancelled. The transaction was discarded.".into());
                 }
+                let (affected, partial) = affected_rows(&sql, &results);
                 Some(state.transactions.hold(
                     session,
-                    profile,
-                    record.then_some(sql),
-                    start.elapsed(),
+                    Review {
+                        profile: saved,
+                        affected,
+                        partial,
+                        history: record.then_some((sql, HistorySource::Editor)),
+                        duration: start.elapsed(),
+                        access,
+                    },
                     REVIEW_TIME,
                 )?)
             } else {
@@ -339,6 +439,7 @@ pub async fn run_query(
             };
             Outcome::Complete {
                 results,
+                notices,
                 transaction,
             }
         }
@@ -369,9 +470,12 @@ pub async fn finish_transaction(
     id: String,
     token: String,
     commit: bool,
+    acknowledged_rows: Option<u64>,
 ) -> Result<TransactionOutcome, String> {
     let _exclusive = state.reserve()?;
-    let held = state.transactions.take(&id, &token)?;
+    let held = state
+        .transactions
+        .take(&id, &token, commit, acknowledged_rows)?;
     if held.remaining() == 0 {
         let _ = held.session.finish(false).await;
         return Ok(TransactionOutcome::Expired);
@@ -382,7 +486,12 @@ pub async fn finish_transaction(
     }
     // Profile writes are locked while pending. Recheck before the only COMMIT.
     let current = state.db()?.profile(&id)?;
-    if current.read_only || current != held.profile || held.remaining() == 0 {
+    let locked = if current.environment == Environment::Prod {
+        held.review.access.is_none()
+    } else {
+        current.read_only
+    };
+    if locked || current != held.review.profile || held.remaining() == 0 {
         let _ = held.session.finish(false).await;
         return Ok(TransactionOutcome::Expired);
     }
@@ -394,15 +503,15 @@ pub async fn finish_transaction(
         // neither a known success nor a known failure.
         Err(transaction::FinishError::Unconfirmed(message)) => return Err(message),
     };
-    if let Some(sql) = held.history {
-        let duration_ms = (held.duration + start.elapsed()).as_millis() as u64;
+    if let Some((sql, source)) = held.review.history {
+        let duration_ms = (held.review.duration + start.elapsed()).as_millis() as u64;
         let _ = state.db().and_then(|mut db| {
             db.record(
                 &id,
                 &sql,
                 duration_ms,
                 matches!(outcome, TransactionOutcome::Committed),
-                HistorySource::Editor,
+                source,
             )
         });
     }
@@ -465,9 +574,12 @@ pub async fn browse_table(
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Preview {
     sql: String,
     token: String,
+    rows: u64,
+    required_transaction: bool,
 }
 
 #[tauri::command]
@@ -477,9 +589,12 @@ pub async fn preview_diff(
     table: Table,
     primary_key: Vec<String>,
     edits: Vec<Edit>,
+    grant: Option<String>,
 ) -> Result<Preview, String> {
     let _exclusive = state.begin()?;
-    let profile = state.db()?.profile(&id)?;
+    let mut profile = state.db()?.profile(&id)?;
+    state.grants.authorize(&mut profile, grant.as_deref())?;
+    let rows = diff::row_count(&primary_key, &edits)?;
     let (sql, token) = state.policy()?.preview(
         &profile,
         Draft {
@@ -488,7 +603,19 @@ pub async fn preview_diff(
             edits,
         },
     )?;
-    Ok(Preview { sql, token })
+    Ok(Preview {
+        sql,
+        token,
+        rows,
+        required_transaction: diff::requires_review(&profile, rows),
+    })
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum DiffResult {
+    Committed(u64),
+    Pending { affected: u64, transaction: Ticket },
 }
 
 #[tauri::command]
@@ -497,11 +624,55 @@ pub async fn apply_diff(
     id: String,
     token: String,
     record: bool,
-) -> Result<u64, String> {
-    let _exclusive = state.begin()?;
-    let (p, password) = state.connection(&id)?;
+    grant: Option<String>,
+) -> Result<DiffResult, String> {
+    let task = state.begin()?;
+    let saved = state.db()?.profile(&id)?;
+    let mut p = saved.clone();
+    let grant = state.grants.authorize(&mut p, grant.as_deref())?;
     let (draft, sql) = state.policy()?.confirm(&p, &token)?;
+    let password = state.db()?.password(&p)?;
+    let rows = diff::row_count(&draft.primary_key, &draft.edits)?;
     let start = Instant::now();
+    if diff::requires_review(&p, rows) {
+        let access = WriteAccess::start(grant)?;
+        let staged = WriteAccess::run(
+            &access,
+            &task.cancel,
+            diff::stage(
+                &p,
+                password.as_deref(),
+                &draft.table,
+                &draft.primary_key,
+                &draft.edits,
+                task.cancel.clone(),
+            ),
+        )
+        .await;
+        if task.cancel.is_cancelled() {
+            return Err("Draft cancelled. Transaction discarded.".into());
+        }
+        if record && staged.is_err() {
+            state.record_history(&id, &sql, HistorySource::DraftDiff, start, false);
+        }
+        let (affected, session) = staged?;
+        let transaction = state.transactions.hold(
+            session,
+            Review {
+                profile: saved,
+                affected: Some(affected),
+                partial: false,
+                history: record.then_some((sql, HistorySource::DraftDiff)),
+                duration: start.elapsed(),
+                access,
+            },
+            REVIEW_TIME,
+        )?;
+        return Ok(DiffResult::Pending {
+            affected,
+            transaction,
+        });
+    }
     let result = diff::apply(
         &p,
         password.as_deref(),
@@ -513,7 +684,7 @@ pub async fn apply_diff(
     if record {
         state.record_history(&id, &sql, HistorySource::DraftDiff, start, result.is_ok());
     }
-    result
+    result.map(DiffResult::Committed)
 }
 
 #[tauri::command]

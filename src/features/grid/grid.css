@@ -124,6 +124,7 @@
 .pg-grid-dialog::backdrop { background: #17274148; }
 .pg-grid-dialog h3 { font-size: 16px; font-weight: 600; margin: 0 0 14px; }
 .pg-grid-dialog p { color: #52637a; }
+.pg-grid-dialog .draft-impact { background: #fff6df; color: #804b00; padding: 8px 12px; border-radius: 5px; }
 .pg-grid-dialog textarea, .pg-grid-dialog pre {
   box-sizing: border-box;
   margin: 0 0 12px;

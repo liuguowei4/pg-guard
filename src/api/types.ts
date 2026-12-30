@@ -1,4 +1,8 @@
 export type Environment = "Local" | "Staging" | "Prod";
+export interface Thresholds { notice: number; confirm: number; transaction: number }
+export const defaultThresholds: Thresholds = { notice: 10, confirm: 100, transaction: 1000 };
+export type GrantMinutes = 0 | 5 | 15 | 30;
+export interface WriteGrant { token: string; remainingMs: number; once: boolean }
 export interface Profile {
   id: string;
   name: string;
@@ -11,6 +15,7 @@ export interface Profile {
   environment: Environment;
   guard: boolean;
   readOnly: boolean;
+  thresholds?: Thresholds;
   hasPassword: boolean;
 }
 export interface Table { schema: string; name: string }
@@ -63,7 +68,15 @@ export interface HistoryEntry {
 }
 export interface Warning { code: string; message: string; statement: number }
 export interface Estimate { statement: number; rows: number | null; reason: string | null }
-export interface PendingTransaction { token: string; remainingMs: number }
+export interface PendingTransaction {
+  token: string;
+  remainingMs: number;
+  affected?: number | null;
+  partial?: boolean;
+  overLimit?: boolean;
+}
+export interface DraftPreview { sql: string; rows: number; requiredTransaction: boolean }
+export type DraftResult = number | { affected: number; transaction: PendingTransaction };
 export type TransactionOutcome = "committed" | "rolledBack" | "expired" | { rejected: string };
 export interface StatementResult extends QueryResult { command: string | null }
 export interface StatementSource {
@@ -72,6 +85,6 @@ export interface StatementSource {
   sql: string;
 }
 export type ResultItem = StatementResult | (StatementSource & { status: "failed" | "skipped" });
-export type Outcome = { status: "complete"; results: StatementResult[]; transaction?: PendingTransaction | null }
-  | { status: "failed"; results: StatementResult[]; error: string; failed: StatementSource | null; skipped: StatementSource[] }
-  | { status: "warning"; warnings: Warning[]; estimates: Estimate[]; canTransact: boolean; token: string };
+export type Outcome = { status: "complete"; results: StatementResult[]; transaction?: PendingTransaction | null; notices?: Warning[] }
+  | { status: "failed"; results: StatementResult[]; error: string; failed: StatementSource | null; skipped: StatementSource[]; managed?: boolean }
+  | { status: "warning"; warnings: Warning[]; notices?: Warning[]; estimates: Estimate[]; canTransact: boolean; requiredTransaction?: boolean; token: string };

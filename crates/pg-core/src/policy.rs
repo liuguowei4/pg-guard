@@ -71,6 +71,23 @@ impl Policy {
         token: Option<&str>,
         transaction: bool,
     ) -> Result<Option<(Vec<Warning>, String)>, String> {
+        let warnings = self.check_run(profile, sql, token, transaction)?;
+        if warnings.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some((warnings, self.review_run(profile, sql, transaction))))
+    }
+
+    /// Check saved restrictions and consume any one-use confirmation first.
+    /// The desktop augments these static warnings with the database estimates
+    /// before issuing a ticket, without holding the policy lock across I/O.
+    pub fn check_run(
+        &mut self,
+        profile: &Profile,
+        sql: &str,
+        token: Option<&str>,
+        transaction: bool,
+    ) -> Result<Vec<Warning>, String> {
         if sql.trim().is_empty() || sql.len() > 1024 * 1024 || sql.contains('\0') {
             return Err("Enter SQL up to 1 MiB without NUL characters.".into());
         }
@@ -79,7 +96,7 @@ impl Policy {
                 return Err("Read-only mode does not allow a managed write transaction.".into());
             }
             guard::check_read_only(sql)?;
-            return Ok(None);
+            return Ok(Vec::new());
         }
         if let Some(token) = token {
             return match self.consume(profile, token)? {
@@ -87,22 +104,26 @@ impl Policy {
                 Operation::Editor {
                     sql: original,
                     transaction: required,
-                } if original == sql && (!required || transaction) => Ok(None),
+                } if original == sql && (!required || transaction) => Ok(Vec::new()),
                 _ => Err(EXPIRED.into()),
             };
         }
         let warnings = guard::inspect(sql)?;
-        if (profile.environment == Environment::Prod || profile.guard) && !warnings.is_empty() {
-            let token = self.issue(
-                profile,
-                Operation::Editor {
-                    sql: sql.to_owned(),
-                    transaction,
-                },
-            );
-            return Ok(Some((warnings, token)));
+        if profile.environment == Environment::Prod || profile.guard {
+            Ok(warnings)
+        } else {
+            Ok(Vec::new())
         }
-        Ok(None)
+    }
+
+    pub fn review_run(&mut self, profile: &Profile, sql: &str, transaction: bool) -> String {
+        self.issue(
+            profile,
+            Operation::Editor {
+                sql: sql.to_owned(),
+                transaction,
+            },
+        )
     }
 
     pub fn preview(&mut self, profile: &Profile, draft: Draft) -> Result<(String, String), String> {

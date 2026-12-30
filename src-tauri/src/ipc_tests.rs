@@ -41,6 +41,229 @@ fn local() -> Value {
 }
 
 #[test]
+fn temp_writes_are_bound_to_one_connection_and_cannot_resume_stale_drafts() {
+    let invoke = window();
+    let mut profile = local();
+    let save = |p: &Value| invoke("save_profile", json!({"profile":p})).unwrap();
+    let other = save(&profile);
+    let unlock =
+        |id: &Value, minutes: u8| invoke("unlock_writes", json!({"id":id,"minutes":minutes}));
+    assert!(unlock(&other["id"], 5).is_err());
+    profile["environment"] = json!("Prod");
+    let prod = save(&profile);
+    let id = &prod["id"];
+    assert!(unlock(id, 2).is_err());
+    let grant = unlock(id, 15).unwrap()["token"].clone();
+    let preview = |id: &Value, grant: &Value| {
+        invoke(
+            "preview_diff",
+            json!({
+                "id":id, "grant":grant, "table":{"schema":"public","name":"orders"}, "primaryKey":["id"],
+                "edits":[{"column":"status","original":{"id":"1","status":"pending"},"value":"paid"}]
+            }),
+        )
+    };
+    assert!(preview(&other["id"], &grant).is_err());
+    assert!(preview(id, &Value::Null).is_err());
+    let draft = preview(id, &grant).unwrap();
+    assert_eq!(draft["requiredTransaction"], true);
+    invoke("lock_writes", json!({"id":id,"grant":grant})).unwrap();
+    assert!(preview(id, &grant).is_err());
+    let new = unlock(id, 5).unwrap()["token"].clone();
+    assert!(invoke(
+        "apply_diff",
+        json!({"id":id,"grant":new,"record":true,"token":draft["token"]})
+    )
+    .is_err());
+    save(&prod);
+    assert_eq!(
+        invoke("write_status", json!({"id":id,"grant":new})).unwrap(),
+        0
+    );
+}
+
+#[test]
+#[ignore = "requires a disposable loopback PostgreSQL cluster and OS vault"]
+fn prod_unlock_thresholds_and_review_across_editor_and_draft() {
+    let invoke = window();
+    let mut profile = local();
+    profile["port"] = json!(std::env::var("PG_GUARD_TEST_PORT")
+        .unwrap()
+        .parse::<u16>()
+        .unwrap());
+    profile["database"] =
+        json!(std::env::var("PG_GUARD_TEST_DATABASE").unwrap_or_else(|_| "postgres".into()));
+    profile["thresholds"] = json!({"notice":1,"confirm":3,"transaction":6});
+    let password = std::env::var("PG_GUARD_TEST_PASSWORD").ok();
+    let save =
+        |p: &Value| invoke("save_profile", json!({"profile":p,"password":password})).unwrap();
+    let local_id = save(&profile)["id"].clone();
+    profile["environment"] = json!("Prod");
+    let prod = save(&profile);
+    let id = &prod["id"];
+    let table = format!("safety_{}", uuid::Uuid::new_v4().simple());
+    let local_run =
+        |sql: &str| invoke("run_query", json!({"id":local_id,"sql":sql,"record":false})).unwrap();
+    let count_paid = || {
+        local_run(&format!(
+            "SELECT COUNT(*) FROM public.{table} WHERE status='paid'"
+        ))["results"][0]["rows"][0][0]
+            .clone()
+    };
+    let unlock = |minutes: u8| {
+        invoke("unlock_writes", json!({"id":id,"minutes":minutes})).unwrap()["token"].clone()
+    };
+    let remaining = |g: &Value| {
+        invoke("write_status", json!({"id":id,"grant":g}))
+            .unwrap()
+            .as_u64()
+            .unwrap()
+    };
+    let run = |sql: &str, g: &Value, token: &Value| {
+        invoke(
+            "run_query",
+            json!({"id":id,"grant":g,"sql":sql,"record":true,"transaction":false,"token":token}),
+        )
+    };
+    let finish = |tx: &Value, commit: bool, rows: Option<u64>| {
+        invoke(
+            "finish_transaction",
+            json!({
+                "id":id,"token":tx["token"],"commit":commit,"acknowledgedRows":rows
+            }),
+        )
+    };
+    let history = || invoke("query_history", json!({"id":id})).unwrap();
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let setup = format!(
+            "CREATE TABLE public.{table}(id int primary key, status text);
+            INSERT INTO public.{table} SELECT i, 'pending' FROM generate_series(1,12) i;
+            ANALYZE public.{table}"
+        );
+        assert_eq!(local_run(&setup)["status"], "complete");
+        let update = format!("UPDATE public.{table} SET status='paid' WHERE id=1 RETURNING status");
+        assert!(run(&update, &Value::Null, &Value::Null).is_err());
+        let once = unlock(0);
+        let read = run("SELECT 1", &once, &Value::Null).unwrap();
+        assert!(read["transaction"].is_null());
+        assert!(remaining(&once) > 0);
+        assert!(run("BEGIN; SELECT 1; COMMIT", &once, &Value::Null).is_err());
+        let before = history();
+        let held = run(&update, &once, &Value::Null).unwrap();
+        let tx = &held["transaction"];
+        assert_eq!(held["results"][0]["rows"][0][0], "paid");
+        assert_eq!(tx["affected"], 1);
+        assert_eq!(tx["overLimit"], false);
+        assert_eq!(history(), before);
+        assert_eq!(finish(tx, false, None).unwrap(), "rolledBack");
+        assert_eq!(remaining(&once), 0);
+        assert!(run(&update, &once, &Value::Null).is_err());
+        assert_eq!(count_paid(), "0");
+        assert_eq!(history(), before);
+
+        let timed = unlock(5);
+        let big = format!("UPDATE public.{table} SET status='paid' WHERE id > 0; SELECT 42");
+        let warning = run(&big, &timed, &Value::Null).unwrap();
+        assert_eq!(warning["status"], "warning");
+        assert_eq!(warning["requiredTransaction"], true);
+        assert_eq!(warning["warnings"][0]["code"], "ROW_TRANSACTION");
+        assert_eq!(warning["estimates"][0]["rows"], 12);
+        assert_eq!(count_paid(), "0");
+        // A false checkbox cannot override the backend's Prod transaction rule.
+        let held = run(&big, &timed, &warning["token"]).unwrap();
+        let tx = &held["transaction"];
+        assert_eq!(tx["affected"], 12);
+        assert_eq!(tx["overLimit"], true);
+        assert!(finish(tx, true, None).is_err());
+        assert!(finish(tx, true, Some(11)).is_err());
+        assert_eq!(finish(tx, true, Some(12)).unwrap(), "committed");
+        assert!(remaining(&timed) > 0);
+        assert_eq!(count_paid(), "12");
+        assert_eq!(history()[0]["source"], "editor");
+        assert_eq!(
+            history().as_array().unwrap().len(),
+            before.as_array().unwrap().len() + 1
+        );
+
+        let preview = invoke("preview_diff",json!({"id":id,"grant":timed,
+            "table":{"schema":"public","name":table},"primaryKey":["id"],
+            "edits":[{"column":"status","original":{"id":"1","status":"paid"},"value":"pending"}]
+        })).unwrap();
+        assert_eq!(preview["requiredTransaction"], true);
+        assert_eq!(preview["rows"], 1);
+        let held = invoke(
+            "apply_diff",
+            json!({"id":id,"grant":timed,"token":preview["token"],"record":true}),
+        )
+        .unwrap();
+        assert_eq!(held["transaction"]["affected"], 1);
+        assert_eq!(history()[0]["source"], "editor");
+        assert_eq!(
+            finish(&held["transaction"], true, None).unwrap(),
+            "committed"
+        );
+        assert_eq!(count_paid(), "11");
+        assert_eq!(history()[0]["source"], "draftDiff");
+        assert_eq!(history()[0]["sql"], preview["sql"]);
+
+        // An uncounted DDL command cannot hide a large, unestimated INSERT.
+        let mixed = format!(
+            "INSERT INTO public.{table} SELECT i,'paid' FROM generate_series(13,20) i;
+            ALTER TABLE public.{table} ADD COLUMN checked boolean"
+        );
+        let review = run(&mixed, &timed, &Value::Null).unwrap();
+        let held = run(&mixed, &timed, &review["token"]).unwrap();
+        let tx = &held["transaction"];
+        assert_eq!(tx["affected"], 8);
+        assert_eq!(tx["partial"], true);
+        assert_eq!(tx["overLimit"], true);
+        assert!(finish(tx, true, None).is_err());
+        assert_eq!(finish(tx, false, None).unwrap(), "rolledBack");
+        assert_eq!(count_paid(), "11");
+
+        let held = run(&update, &timed, &Value::Null).unwrap();
+        invoke("lock_writes", json!({"id":id,"grant":timed})).unwrap();
+        assert_eq!(remaining(&timed), 0);
+        if let Ok(outcome) = finish(&held["transaction"], true, None) {
+            assert_eq!(outcome, "expired");
+        }
+        assert_eq!(count_paid(), "11");
+        let filtered = |n: i32| format!("DELETE FROM public.{table} WHERE id <= {n}");
+        let medium = local_run(&filtered(5));
+        assert_eq!(medium["warnings"][0]["code"], "ROW_CONFIRM");
+        assert_eq!(medium["requiredTransaction"], false);
+        let high = local_run(&filtered(12));
+        assert_eq!(high["requiredTransaction"], true);
+        assert!(invoke("run_query",json!({"id":local_id,"sql":filtered(12),"record":false,"token":high["token"],"transaction":false})).is_err());
+        // Range selectivity on a tiny histogram is rounded by the planner.
+        // Use two distinct primary-key lookups for the 2-row notification.
+        let combined = local_run(&format!(
+            "DELETE FROM public.{table} WHERE id IN (1,2); EXPLAIN DELETE FROM public.{table}"
+        ));
+        assert_eq!(combined["notices"][0]["statement"], 1);
+        assert_eq!(combined["warnings"][0]["statement"], 2);
+        let notice = local_run(&format!("DELETE FROM public.{table} WHERE id IN (1,2)"));
+        assert_eq!(notice["notices"][0]["code"], "ROW_NOTICE", "{notice}");
+        assert_eq!(notice["results"][0]["affected"], 2);
+    }));
+    let cleanup = format!("DROP TABLE IF EXISTS public.{table}");
+    if let Ok(review) = invoke(
+        "run_query",
+        json!({"id":local_id,"sql":cleanup,"record":false}),
+    ) {
+        let _ = invoke(
+            "run_query",
+            json!({"id":local_id,"sql":cleanup,"record":false,"token":review["token"]}),
+        );
+    }
+    let _ = invoke("delete_profile", json!({"id":id}));
+    let _ = invoke("delete_profile", json!({"id":local_id}));
+    if let Err(error) = outcome {
+        std::panic::resume_unwind(error);
+    }
+}
+
+#[test]
 fn saved_policy_blocks_writes_before_network_access() {
     let invoke = window();
     let mut profile = local();
@@ -51,16 +274,23 @@ fn saved_policy_blocks_writes_before_network_access() {
     assert_eq!(saved["guard"], true);
     // The flagged function also keeps this offline test out of any real
     // PostgreSQL service running on the developer's default port.
-    let request =
+    let mut request =
         json!({"id":saved["id"],"sql":"DELETE FROM t RETURNING nextval('s')","record":true});
     let error = invoke("run_query", request.clone()).unwrap_err();
     assert!(error.as_str().unwrap().contains("Read-only"));
     let managed = json!({"id":saved["id"],"sql":"SELECT 1","record":true,"transaction":true});
     assert!(invoke("run_query", managed).is_err());
     saved["readOnly"] = json!(false);
-    invoke("save_profile", json!({"profile":saved})).unwrap();
+    assert_eq!(
+        invoke("save_profile", json!({"profile":saved})).unwrap()["readOnly"],
+        true
+    );
+    assert!(invoke("run_query", request.clone()).is_err());
+    let grant = invoke("unlock_writes", json!({"id":saved["id"],"minutes":5})).unwrap();
+    request["grant"] = grant["token"].clone();
     let warning = invoke("run_query", request).unwrap();
     assert_eq!(warning["status"], "warning");
+    assert_eq!(warning["requiredTransaction"], true);
     assert_eq!(warning["warnings"][0]["code"], "DELETE_WITHOUT_WHERE");
     assert_eq!(warning["warnings"][1]["code"], "SIDE_EFFECT");
     assert_eq!(warning["estimates"].as_array().unwrap().len(), 1);
