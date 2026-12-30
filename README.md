@@ -280,7 +280,9 @@ Use `npm run tauri build -- --no-bundle` to build a standalone executable or `np
 
 [Check demos and downloads](https://github.com/liuguowei4/pg-guard/actions/workflows/links.yml) runs on every push and when a release or pre-release is published. A push checks the most recently published version, including pre-releases. A publication checks the event's tag. Use **Run workflow** on `main` to recheck after editing release notes or replacing an asset.
 
-The workflow checks six GIFs in each README and each language of the live site, plus the demos included in the release notes. It opens all 12 demo tabs in Chrome, checks the Windows x64 links, verifies the ZIP against its SHA256 file and reads every archive entry without running the app. Keep the download links in sync with the published version.
+Both READMEs, both versions of the live site and the release notes must each include all six animated GIFs exactly once, including the impact estimate and transaction rollback demos. The workflow decodes every frame and opens all 12 website demo tabs in Chrome.
+
+Keep the Windows x64 ZIP and SHA256 links on all five pages in sync with the published version. The workflow downloads both files, verifies the checksum and reads every ZIP entry without running the app.
 
 Run the checker tests offline with Python 3.12 after installing the check dependencies in a virtual environment.
 

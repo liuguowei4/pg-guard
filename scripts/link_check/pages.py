@@ -19,7 +19,6 @@ DEMOS = {
     "schema": "schema-explorer.gif",
     "completion": "column-completion.gif",
 }
-EARLIER_DEMOS = [DEMOS[key] for key in ("guard", "draft", "schema", "completion")]
 
 
 class Page(HTMLParser):
@@ -38,7 +37,7 @@ class Page(HTMLParser):
             self.images.append(attr)
 
 
-def check_page(markup, base, tag, *, website=False, release=False):
+def check_page(markup, base, tag, *, website=False):
     """Return the actual GIF URLs only after validating every link and its target."""
     page = Page(markup)
     downloads = [href for href in page.links
@@ -60,14 +59,12 @@ def check_page(markup, base, tag, *, website=False, release=False):
 
     urls = [urljoin(base, img["src"]) for img in page.images
             if img.get("src") and urlsplit(img["src"]).path.endswith(".gif")]
-    names = [urlsplit(url).path.rsplit("/", 1)[-1] for url in urls]
-    # These release notes predate the two safety recordings. They may be
-    # updated together, but a partial set or a duplicate is always an error.
-    expected_sets = [list(DEMOS.values())]
-    if release and tag in {"v0.2.0", "v0.3.0"}:
-        expected_sets.append(EARLIER_DEMOS)
-    if not any(Counter(names) == Counter(group) for group in expected_sets):
-        raise ValueError(f"Expected one of {expected_sets}, found {names}")
+    names = Counter(urlsplit(url).path.rsplit("/", 1)[-1] for url in urls)
+    required = Counter(DEMOS.values())
+    if names != required:
+        missing = sorted((required - names).elements())
+        extra = sorted((names - required).elements())
+        raise ValueError(f"Missing GIFs: {missing}. Duplicate or unexpected GIFs: {extra}")
     for url in urls:
         if not re.fullmatch(
             r"https://(?:github\.com/liuguowei4/pg-guard/raw|raw\.githubusercontent\.com/liuguowei4/pg-guard)"

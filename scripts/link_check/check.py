@@ -65,8 +65,8 @@ def inspect_gif(url):
     return sha256(data).digest()
 
 
-def verify_page(markup, base, tag, *, website=False, release=False, compare=True, suffix=""):
-    urls = check_page(markup, base, tag, website=website, release=release)
+def verify_page(markup, base, tag, *, website=False, compare=True, suffix=""):
+    urls = check_page(markup, base, tag, website=website)
     for url in urls:
         digest = inspect_gif(url + suffix)
         if compare:
@@ -74,6 +74,12 @@ def verify_page(markup, base, tag, *, website=False, release=False, compare=True
             if digest != sha256(path.read_bytes()).digest():
                 raise ValueError(f"GIF differs from checkout: {url}")
     return f"{len(urls)} animated GIFs and all {tag} ZIP and SHA256 links verified"
+
+
+def verify_release_notes(tag):
+    url = GITHUB + "releases/tag/" + tag
+    # All six demos are required, but a release can pin them to earlier commits.
+    return verify_page(fetch(url).decode(), url, tag, compare=False)
 
 
 def verify_site(path, tag, published_branch):
@@ -128,10 +134,7 @@ def main():
 
     for name in ("README.md", "README.zh-CN.md"):
         run(name, lambda: readme(name))
-    # The release may intentionally pin recordings from an earlier commit.
-    release_url = GITHUB + "releases/tag/" + tag
-    run("Release notes", lambda: verify_page(
-        fetch(release_url).decode(), release_url, tag, release=True, compare=False))
+    run("Release notes", lambda: verify_release_notes(tag))
     run("Windows x64", lambda: verify_windows(release, fetch))
     for path in ("", "zh/"):
         run(SITE + path, lambda: verify_site(path, tag, publish))
