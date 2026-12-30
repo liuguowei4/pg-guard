@@ -16,17 +16,15 @@
 <p align="center">
   PG Guard 是本地优先的 PostgreSQL 桌面客户端，无需云账号，不采集遥测数据。<br>
   生产连接默认只读。<a href="#sql-护栏">SQL 护栏</a>标出高危语句，<a href="#draft-diff">Draft Diff</a> 让你在提交前核对新旧值和生成的 SQL。<br>
-  v0.3.0 新增<a href="#影响行数预估与回滚">危险操作影响行数预估与事务回滚</a>。<br>
+  v0.4.0 新增<a href="#生产护栏">Prod 临时写入授权、影响行数阈值拦截和强制事务复核</a>。<br>
   观看实录，了解如何<a href="#浏览数据库结构">浏览表结构</a>和<a href="#字段补全">自动补全 SQL 字段</a>。
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip">下载 Windows x64 版（ZIP）</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip.sha256">SHA256 校验文件</a>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.3.0">v0.3.0 预发布说明</a>
+  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip">下载 Windows x64 版（ZIP）</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip.sha256">SHA256 校验文件</a>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.4.0">v0.4.0 预发布说明</a>
 </p>
-
-> **v0.4.0 开发版** · [从源码构建](#开发)即可体验 [Prod 临时写入授权、影响行数阈值和强制事务复核](#生产护栏)。上方 Windows 下载仍为 v0.3.0。
 
 <details>
 <summary>Windows 安装与校验</summary>
@@ -34,7 +32,7 @@
 此预览版尚未进行代码签名，运行需要 Microsoft Edge WebView2 Runtime。下载 ZIP 和校验文件后，在下载目录中打开 PowerShell，运行以下命令。
 
 ```powershell
-Get-FileHash .\PG-Guard-0.3.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\PG-Guard-0.4.0-windows-x64.zip -Algorithm SHA256
 ```
 
 将输出的哈希值与 `.sha256` 文件中的值进行比对，字母大小写不影响结果。确认一致后解压 ZIP，运行 `pg-guard.exe`。
@@ -158,7 +156,7 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 
 ### v0.4.0 · Prod 临时写入授权
 
-开发版将所有 Prod 连接保存为只读，包括升级前已允许写入的连接。在工作台点击 **Read-only · Unlock**，核对目标后，可授权执行**一个批次**（**One batch**，5 分钟内有效），也可临时开启 **5、15 或 30 分钟**的写入权限。点击 **Lock now** 可提前恢复只读。授权只保存在 Rust 后端内存中，切换连接或关闭应用后失效。
+所有 Prod 连接均保存为只读，包括升级前已允许写入的连接。在工作台点击 **Read-only · Unlock**，核对目标后，可授权执行**一个批次**（**One batch**，5 分钟内有效），也可临时开启 **5、15 或 30 分钟**的写入权限。点击 **Lock now** 可提前恢复只读。授权只保存在 Rust 后端内存中，切换连接或关闭应用后失效。
 
 解锁后，只有单条可识别的只读语句可免事务复核。Prod 写入（包括 **Draft Diff**）必须在事务中执行。核对 **Uncommitted** 状态下的执行结果后，选择 **Roll back** 回滚或 **Commit… → Confirm commit** 提交。复核时间取 **120 秒**和授权剩余时间中的较短者。授权到期时，后端会取消仍在执行的写入，或回滚待确认的事务。不支持事务复核的批次会被拒绝。
 

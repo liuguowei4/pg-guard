@@ -16,17 +16,15 @@
 <p align="center">
   PG Guard is a local-first PostgreSQL desktop client. No cloud account or telemetry.<br>
   Prod starts read-only. <a href="#sql-guard">SQL guard</a> flags risky statements. <a href="#draft-diff">Draft Diff</a> previews edits and SQL before commit.<br>
-  New in v0.3.0 · <a href="#impact-estimates-and-rollback">Estimate affected rows and roll back uncommitted changes</a>.<br>
+  New in v0.4.0 · <a href="#production-behavior">Temporary Prod writes, row thresholds and mandatory transaction review</a>.<br>
   Watch <a href="#explore-a-schema">schema inspection</a> and <a href="#column-completion">SQL column completion</a> in action.
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip">Download for Windows x64 (ZIP)</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip.sha256">SHA256 checksum</a>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.3.0">v0.3.0 pre-release notes</a>
+  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip">Download for Windows x64 (ZIP)</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip.sha256">SHA256 checksum</a>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.4.0">v0.4.0 pre-release notes</a>
 </p>
-
-> **v0.4.0 development build** · [Build from source](#development) to try [temporary Prod writes, row thresholds and mandatory transaction review](#production-behavior). The Windows download above is still v0.3.0.
 
 <details>
 <summary>Windows setup and verification</summary>
@@ -34,7 +32,7 @@
 This unsigned preview requires the Microsoft Edge WebView2 Runtime. Download the ZIP and its checksum, then open PowerShell in the download folder.
 
 ```powershell
-Get-FileHash .\PG-Guard-0.3.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\PG-Guard-0.4.0-windows-x64.zip -Algorithm SHA256
 ```
 
 Compare the hash with the value in the `.sha256` file, ignoring letter case. If they match, extract the ZIP and run `pg-guard.exe`.
@@ -158,7 +156,7 @@ Click the structure icon to the right of a table or view to open the full inspec
 
 ### Temporary Prod writes in v0.4.0
 
-The development build locks all saved Prod profiles, including previously writable ones. In the workbench, choose **Read-only · Unlock** and verify the target. Select **One batch** (valid for five minutes) or **5, 15 or 30 minutes** of access. Choose **Lock now** to end access early. Switching connections or closing the app also ends access. The Rust backend keeps the grant in memory.
+All saved Prod profiles open read-only, including profiles that previously allowed writes. In the workbench, choose **Read-only · Unlock** and verify the target. Select **One batch** (valid for five minutes) or **5, 15 or 30 minutes** of access. Choose **Lock now** to end access early. Switching connections or closing the app also ends access. The Rust backend keeps the grant in memory.
 
 After unlocking, only a single recognized read can skip review. Prod writes, including **Draft Diff**, run in a transaction. Review **Uncommitted** results and choose **Roll back** or **Commit… → Confirm commit**. You have **120 seconds** or the time left on the grant, whichever is shorter. Expiry cancels a running write or rolls back a pending transaction. Unsupported batches cannot fall back to automatic commit.
 

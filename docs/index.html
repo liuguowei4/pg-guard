@@ -46,14 +46,14 @@
     <section class="hero">
       <div class="wrap intro">
         <div class="message">
-          <a class="release" href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.3.0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#tag"/></svg>v0.3.0 Pre-release</a>
+          <a class="release" href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.4.0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#tag"/></svg>v0.4.0 Pre-release</a>
           <h1>PostgreSQL,<br><span>with guardrails.</span></h1>
           <p>A local-first desktop client that flags risky SQL before it runs and previews table edits before you commit.</p>
           <div class="actions">
-            <a class="button primary" href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#windows"/></svg>Download for Windows</a>
+            <a class="button primary" href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#windows"/></svg>Download for Windows</a>
             <a href="#demos" class="button secondary"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#play"/></svg>Watch demos</a>
           </div>
-          <div class="spec">Windows x64 <span>·</span> ZIP <span>·</span> 6.1 MiB <span>·</span> <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip.sha256">SHA256 checksum</a></div>
+          <div class="spec">Windows x64 <span>·</span> ZIP <span>·</span> 6.2 MiB <span>·</span> <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip.sha256">SHA256 checksum</a></div>
           <div class="workflow-badges" role="group" aria-label="GitHub Actions status">
             <a href="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml">
               <img src="https://github.com/liuguowei4/pg-guard/actions/workflows/regression.yml/badge.svg?branch=main" height="20" alt="Windows regression tests" referrerpolicy="no-referrer">
@@ -76,7 +76,7 @@
       </div>
       <div class="feature">
         <div class="symbol"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#shield"/></svg></div>
-        <div><h2>SQL guard</h2><p>Prod starts read-only. Estimate affected rows and review results before you commit or roll back.</p></div>
+        <div><h2>SQL guard</h2><p>Unlock Prod temporarily. Row thresholds flag large writes. Review every Prod transaction before committing.</p></div>
       </div>
       <div class="feature">
         <div class="symbol"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#diff"/></svg></div>
@@ -108,12 +108,12 @@
           </div>
           <div id="panel-rollback" role="tabpanel" aria-labelledby="tab-rollback" tabindex="0" hidden>
             <h3>Roll back a stock change</h3>
-            <p>Choose <strong>Run in transaction</strong> and reduce the stock for product 1 from <code>86</code> to <code>85</code>. While the change is <strong>Uncommitted</strong>, click <strong>Roll back</strong>. Check the stock again to see that it’s still <code>86</code>.</p>
+            <p>On Local, choose <strong>Run in transaction</strong> and reduce the stock for product 1 from <code>86</code> to <code>85</code>. While the change is <strong>Uncommitted</strong>, click <strong>Roll back</strong>. Check the stock again to see that it’s still <code>86</code>.</p>
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#roll-back-a-stock-change">Try a rollback</a>
           </div>
           <div id="panel-draft" role="tabpanel" aria-labelledby="tab-draft" tabindex="0" hidden>
             <h3>Review the price change</h3>
-            <p>Stage the change from <code>39.90</code> to <code>34.90</code> in the table. Check the primary key and original price in the generated SQL. <strong>Confirm &amp; commit</strong> applies the change and refreshes the grid.</p>
+            <p>On Local, stage the change from <code>39.90</code> to <code>34.90</code> in the table. Check the primary key and original price in the generated SQL. <strong>Confirm &amp; commit</strong> applies the change and refreshes the grid.</p>
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#draft-diff">Try the example</a>
           </div>
           <div id="panel-schema" role="tabpanel" aria-labelledby="tab-schema" tabindex="0" hidden>
@@ -156,15 +156,15 @@
     <section id="install" class="wrap install" aria-labelledby="install-title">
       <div>
         <h2 id="install-title">Get PG Guard</h2>
-        <p>Windows x64 · v0.3.0 pre-release</p>
-        <div class="actions"><a class="button primary" href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#windows"/></svg>Download for Windows</a></div>
-        <div class="links"><a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.3.0">Release notes</a><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.3.0/PG-Guard-0.3.0-windows-x64.zip.sha256">SHA256 checksum</a></div>
+        <p>Windows x64 · v0.4.0 pre-release</p>
+        <div class="actions"><a class="button primary" href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#windows"/></svg>Download for Windows</a></div>
+        <div class="links"><a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.4.0">Release notes</a><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip.sha256">SHA256 checksum</a></div>
       </div>
       <div class="instructions">
         <h3>Install on Windows</h3>
         <p>This unsigned preview requires the Microsoft Edge WebView2 Runtime. Download the ZIP and checksum, then run this command in PowerShell from your download folder.</p>
         <div class="command">
-          <code>Get-FileHash .\PG-Guard-0.3.0-windows-x64.zip -Algorithm SHA256</code>
+          <code>Get-FileHash .\PG-Guard-0.4.0-windows-x64.zip -Algorithm SHA256</code>
           <button type="button" class="copy" title="Copy command" aria-label="Copy command"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#copy"/></svg></button>
           <span role="status"></span>
         </div>
