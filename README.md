@@ -154,11 +154,19 @@ Click the structure icon to the right of a table or view to open the full inspec
 | Staging | On by default | Optional | On |
 | Prod | Required | On, with temporary write access | Off |
 
+The three v0.4.0 demos below use a local PostgreSQL sample database with its connection labeled **Prod**.
+
+<a id="prod-unlock"></a>
+
 ### Temporary Prod writes in v0.4.0
 
 All saved Prod profiles open read-only, including profiles that previously allowed writes. In the workbench, choose **Read-only · Unlock** and verify the target. Select **One batch** (valid for five minutes) or **5, 15 or 30 minutes** of access. Choose **Lock now** to end access early. Switching connections or closing the app also ends access. The Rust backend keeps the grant in memory.
 
-After unlocking, only a single recognized read can skip review. Prod writes, including **Draft Diff**, run in a transaction. Review **Uncommitted** results and choose **Roll back** or **Commit… → Confirm commit**. You have **120 seconds** or the time left on the grant, whichever is shorter. Expiry cancels a running write or rolls back a pending transaction. Unsupported batches cannot fall back to automatic commit.
+![Grant five minutes of write access, see the countdown and choose Lock now to restore read-only mode](docs/images/prod-unlock.gif)
+
+[View the temporary write controls](docs/images/prod-unlock.jpg) · [Watch on the website](https://liuguowei4.github.io/pg-guard/?demo=unlock#demos)
+
+<a id="row-thresholds"></a>
 
 ### Row thresholds in v0.4.0
 
@@ -172,7 +180,25 @@ With SQL guard enabled, PG Guard estimates `UPDATE`, `DELETE` and `MERGE` even w
 
 The highest applicable level wins. Set integer limits in ascending order from 0 to 1,000,000,000. Equal limits are allowed. On Prod, an unavailable estimate for these writes requires confirmation.
 
+The demo filters orders by `status = 'cancelled'`. PostgreSQL estimates **120 rows**, above the **100-row** confirmation threshold. Choosing **Cancel** leaves all 120 orders unchanged.
+
+![SQL guard pauses a filtered UPDATE before it runs because its estimated impact exceeds 100 rows](docs/images/row-thresholds.gif)
+
+[View the threshold warning](docs/images/row-thresholds.jpg) · [Watch on the website](https://liuguowei4.github.io/pg-guard/?demo=thresholds#demos)
+
 Draft Diff counts distinct primary keys in the preview and requires transaction review above the highest limit on guarded connections. In a managed transaction, if the reported write count exceeds that limit, acknowledge the actual count before committing.
+
+<a id="prod-review"></a>
+
+### Mandatory transaction review on Prod in v0.4.0
+
+Even a one-row write requires review. In the demo, `RETURNING` shows stock dropping from **86 to 85** while the transaction is still **Uncommitted**. Choose **Roll back** to discard the change or **Commit… → Confirm commit** to save it.
+
+![Review the pending stock change on Prod, confirm the commit and verify the saved stock of 85](docs/images/prod-review.gif)
+
+[View the commit review](docs/images/prod-review.jpg) · [Watch on the website](https://liuguowei4.github.io/pg-guard/?demo=review#demos)
+
+After unlocking, only a single recognized read can skip review. Prod writes, including **Draft Diff**, run in a transaction. You have **120 seconds** or the time left on the grant, whichever is shorter. Expiry cancels a running write or rolls back a pending transaction. Unsupported batches cannot fall back to automatic commit.
 
 ### Other safeguards
 
@@ -304,7 +330,7 @@ Use `npm run tauri build -- --no-bundle` to build a standalone executable or `np
 
 [Check demos and downloads](https://github.com/liuguowei4/pg-guard/actions/workflows/links.yml) runs on every push and when a release or pre-release is published. A push checks the most recently published version, including pre-releases. A publication checks the event's tag. Use **Run workflow** on `main` to recheck after editing release notes or replacing an asset.
 
-Both READMEs, both versions of the live site and the release notes must each include all six animated GIFs exactly once, including the impact estimate and transaction rollback demos. The workflow decodes every frame and opens all 12 website demo tabs in Chrome.
+Each README, each language version of the live site and new release notes must include all nine GIFs exactly once. The v0.3.0 and v0.4.0 release notes may also keep their original six demos. The workflow decodes every frame and opens all 18 website demo tabs in Chrome.
 
 Keep the Windows x64 ZIP and SHA256 links on all five pages in sync with the published version. The workflow downloads both files, verifies the checksum and reads every ZIP entry without running the app.
 

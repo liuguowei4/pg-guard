@@ -88,13 +88,17 @@
       <div class="wrap tour-layout">
         <div class="tour-copy">
           <h2 id="tour-title">实际操作演示</h2>
+          <p class="demo-note"><span>v0.4.0 新增</span>使用本地测试库模拟 Prod。</p>
           <div class="tabs" role="tablist" aria-label="选择演示">
             <button type="button" role="tab" id="tab-guard" aria-controls="panel-guard" aria-selected="true" tabindex="0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#shield"/></svg>SQL 护栏</button>
-            <button type="button" role="tab" id="tab-impact" aria-controls="panel-impact" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#impact"/></svg>影响行数预估</button>
+            <button type="button" role="tab" id="tab-impact" aria-controls="panel-impact" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#impact"/></svg>行数预估</button>
             <button type="button" role="tab" id="tab-rollback" aria-controls="panel-rollback" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#rollback"/></svg>事务回滚</button>
             <button type="button" role="tab" id="tab-draft" aria-controls="panel-draft" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#diff"/></svg>Draft Diff</button>
             <button type="button" role="tab" id="tab-schema" aria-controls="panel-schema" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#schema"/></svg>表结构</button>
             <button type="button" role="tab" id="tab-completion" aria-controls="panel-completion" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#completion"/></svg>字段补全</button>
+            <button type="button" role="tab" class="new" id="tab-unlock" aria-controls="panel-unlock" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0M12 14v3"/></svg>临时授权</button>
+            <button type="button" role="tab" class="new" id="tab-thresholds" aria-controls="panel-thresholds" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>行数阈值</button>
+            <button type="button" role="tab" class="new" id="tab-review" aria-controls="panel-review" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="18" rx="2"/><path d="M9 2v4m6-4v4m-7 7 3 3 5-6"/></svg>事务复核</button>
           </div>
           <div id="panel-guard" role="tabpanel" aria-labelledby="tab-guard" tabindex="0">
             <h3>发现漏写的 WHERE</h3>
@@ -126,7 +130,23 @@
             <p>输入 <code>p.</code> 查看商品表的字段和类型，继续输入 <code>un</code>，按 <strong>Tab</strong> 补成 <code>p."unit_price"</code>。外层查询中输入 <code>c.</code>，只会提示 CTE 输出的 <code>item</code> 和 <code>price</code>。</p>
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#字段补全">试试字段补全</a>
           </div>
+          <div id="panel-unlock" role="tabpanel" aria-labelledby="tab-unlock" tabindex="0" hidden>
+            <h3>临时解锁 Prod 写入权限</h3>
+            <p>点击 <strong>Read-only · Unlock</strong>，核对连接后授权写入 5 分钟。工具栏会显示剩余时间。点击 <strong>Lock now</strong> 可提前结束授权，立即恢复只读。</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#prod-unlock">了解临时写入授权</a>
+          </div>
+          <div id="panel-thresholds" role="tabpanel" aria-labelledby="tab-thresholds" tabindex="0" hidden>
+            <h3>写了 WHERE，为什么还要确认？</h3>
+            <p>这条 <code>UPDATE</code> 虽然带有 <code>WHERE</code>，预计仍会修改 <strong>120 条订单</strong>，超过默认的 100 行确认阈值。护栏会在执行前要求二次确认。点击 <strong>Cancel</strong>，订单保持不变。</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#row-thresholds">查看三档行数阈值</a>
+          </div>
+          <div id="panel-review" role="tabpanel" aria-labelledby="tab-review" tabindex="0" hidden>
+            <h3>Prod 写入必须复核后才能提交</h3>
+            <p>选择 <strong>One batch</strong> 单次授权，把 1 号商品的库存从 <code>86</code> 减到 <code>85</code>。事务停在 <strong>Uncommitted</strong>。核对实际只影响 1 行后，依次点击 <strong>Commit…</strong> 和 <strong>Confirm commit</strong>。提交后 Prod 自动恢复只读。</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#prod-review">了解事务复核流程</a>
+          </div>
           <noscript>
+            <p>v0.4.0 新增 &nbsp; <a href="../images/prod-unlock.gif">Prod 临时写入授权</a> · <a href="../images/row-thresholds.gif">影响行数阈值</a> · <a href="../images/prod-review.gif">强制事务复核</a></p>
             <p>查看演示 &nbsp; <a href="../images/sql-guard.gif">SQL 护栏</a> · <a href="../images/impact-estimate.gif">影响行数预估</a> · <a href="../images/transaction-rollback.gif">事务回滚</a> · <a href="../images/draft-diff.gif">Draft Diff</a> · <a href="../images/schema-explorer.gif">表结构</a> · <a href="../images/column-completion.gif">字段补全</a></p>
           </noscript>
         </div>
@@ -138,6 +158,9 @@
             <img id="demo-draft" src="../images/draft-diff.jpg" data-gif="../images/draft-diff.gif" data-duration="15" loading="lazy" width="1040" height="688" alt="Draft Diff 对比 39.90 和 34.90，预览 1 号商品的 UPDATE。" hidden>
             <img id="demo-schema" src="../images/schema-explorer.jpg" data-gif="../images/schema-explorer.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="查看 public.orders 的字段类型、索引和指向商品表的外键。" hidden>
             <img id="demo-completion" src="../images/column-completion.jpg" data-gif="../images/column-completion.gif" data-duration="12" loading="lazy" width="1040" height="688" alt="补全商品表的 unit_price 字段及 catalog 这个 CTE 输出的 item 和 price。" hidden>
+            <img id="demo-unlock" src="../images/prod-unlock.jpg" data-gif="../images/prod-unlock.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="Prod 显示 5 分钟写入倒计时，可点击 Lock now 提前恢复只读。" hidden>
+            <img id="demo-thresholds" src="../images/row-thresholds.jpg" data-gif="../images/row-thresholds.gif" data-duration="11" loading="lazy" width="1040" height="688" alt="预计影响 120 条订单，超过 100 行阈值，SQL 护栏要求二次确认。" hidden>
+            <img id="demo-review" src="../images/prod-review.jpg" data-gif="../images/prod-review.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="Prod 库存更新实际影响 1 行，事务保持未提交，等待用户确认。" hidden>
             <figcaption>
               <span class="clock"></span>
               <button type="button" class="switch">

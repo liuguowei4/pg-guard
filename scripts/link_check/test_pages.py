@@ -2,11 +2,11 @@ import unittest
 from io import BytesIO
 from unittest.mock import Mock, patch
 
-from PIL import Image
+from PIL import Image, ImageSequence
 
 from assets import download_urls
 from check import GITHUB, ROOT, select_release, verify_release_notes, verify_site
-from pages import DEMOS, SITE, check_page, frame_count
+from pages import DEMOS, SITE, Page, check_page, frame_count
 
 
 def download_links(tag):
@@ -37,6 +37,27 @@ class ReleaseTests(unittest.TestCase):
 
 
 class PageTests(unittest.TestCase):
+    def test_site_posters_and_playback_times_match_the_recordings(self):
+        durations = {}
+        for filename in DEMOS.values():
+            with Image.open(ROOT / "docs/images" / filename) as gif:
+                durations[filename] = sum(frame.info["duration"] for frame in ImageSequence.Iterator(gif))
+        for lang in ("", "zh"):
+            base = ROOT / "docs" / lang
+            page = Page((base / "index.html").read_text("utf-8"))
+            for img in page.images:
+                if "data-gif" not in img:
+                    continue
+                with self.subTest(lang=lang, demo=img["id"]):
+                    filename = (base / img["data-gif"]).name
+                    self.assertAlmostEqual(int(img["data-duration"]), durations[filename] / 1000, delta=0.5)
+                    with Image.open(base / img["src"]) as poster:
+                        # Some originals are larger than the player. Avoid upscaling.
+                        self.assertGreaterEqual(poster.width, int(img["width"]))
+                        self.assertGreaterEqual(poster.height, int(img["height"]))
+                        self.assertFalse(getattr(poster, "is_animated", False))
+                        poster.verify()
+
     @patch("check.time.sleep")
     @patch("check.fetch")
     @patch("check.verify_page")
@@ -58,38 +79,55 @@ class PageTests(unittest.TestCase):
             verify_site("zh/", TAG, True)
         self.assertEqual(fetch.call_count, 6)
 
-    def test_readme_resolves_all_six_gifs(self):
+    def test_readme_resolves_all_nine_gifs(self):
         urls = check_page(LINKS + IMAGES, BASE, TAG)
-        self.assertEqual(len(urls), 6)
+        self.assertEqual(len(urls), 9)
         self.assertEqual(urls, [BASE + "docs/images/" + name for name in DEMOS.values()])
 
     @patch("check.fetch")
     @patch("check.inspect_gif")
-    def test_release_can_pin_six_recordings_to_different_commits(self, inspect, fetch):
+    def test_only_earlier_release_notes_can_pin_the_original_six_recordings(self, inspect, fetch):
         raw = "https://raw.githubusercontent.com/liuguowei4/pg-guard/"
-        urls = [raw + "abc123/docs/images/" + name + ".gif" for name in
-                ("sql-guard", "draft-diff", "schema-explorer", "column-completion")]
-        urls += [raw + "def456/docs/images/" + name + ".gif" for name in
-                 ("impact-estimate", "transaction-rollback")]
-        notes = LINKS + "".join(f'<img src="{url}">' for url in urls)
-        fetch.return_value = notes.encode()
-        summary = verify_release_notes(TAG)
-        fetch.assert_called_once_with(GITHUB + "releases/tag/" + TAG)
-        self.assertIn("6 animated GIFs", summary)
-        self.assertEqual([call.args[0] for call in inspect.call_args_list], urls)
+        original = [raw + "abc123/docs/images/" + name + ".gif" for name in
+                    ("sql-guard", "draft-diff", "schema-explorer", "column-completion",
+                     "impact-estimate", "transaction-rollback")]
+        added = [raw + "def456/docs/images/" + name + ".gif" for name in
+                 ("prod-unlock", "row-thresholds", "prod-review")]
+        for tag in ("v0.3.0", "v0.4.0", TAG):
+            for count in range(4):
+                urls = original + added[:count]
+                notes = download_links(tag) + "".join(f'<img src="{url}">' for url in urls)
+                fetch.return_value = notes.encode()
+                inspect.reset_mock()
+                fetch.reset_mock()
+                with self.subTest(tag=tag, count=count):
+                    if count == 3 or (count == 0 and tag != TAG):
+                        self.assertIn(f"{len(urls)} animated GIFs", verify_release_notes(tag))
+                        self.assertEqual([call.args[0] for call in inspect.call_args_list], urls)
+                    else:
+                        with self.assertRaises(ValueError):
+                            verify_release_notes(tag)
+                        inspect.assert_not_called()
+                    fetch.assert_called_once_with(GITHUB + "releases/tag/" + tag)
+                    if count < 3:
+                        with self.assertRaises(ValueError):
+                            check_page(notes, BASE, tag)
 
     @patch("check.fetch")
     @patch("check.inspect_gif")
     def test_release_rejects_incomplete_demos_and_wrong_downloads(self, inspect, fetch):
         raw = "https://raw.githubusercontent.com/liuguowei4/pg-guard/abc123/docs/images/"
         images = {name: f'<img src="{raw}{name}">' for name in DEMOS.values()}
-        for tag in ("v0.3.0", TAG):
+        for tag in ("v0.3.0", "v0.4.0", TAG):
             notes = download_links(tag) + "".join(images.values())
-            old = notes.replace(images["impact-estimate.gif"], "")
-            fetch.return_value = old.replace(images["transaction-rollback.gif"], "").encode()
-            with self.subTest(tag=tag, case="only four"), self.assertRaisesRegex(
-                    ValueError, "impact-estimate.*transaction-rollback"):
-                verify_release_notes(tag)
+            original = notes
+            for name in ("prod-unlock.gif", "row-thresholds.gif", "prod-review.gif"):
+                original = original.replace(images[name], "")
+            for replacement in ("", images["prod-review.gif"], images["impact-estimate.gif"]):
+                fetch.return_value = original.replace(images["transaction-rollback.gif"], replacement).encode()
+                with self.subTest(tag=tag, replacement=replacement), self.assertRaisesRegex(
+                        ValueError, "transaction-rollback"):
+                    verify_release_notes(tag)
             for name, image in images.items():
                 for bad in (notes.replace(image, ""), notes + image):
                     fetch.return_value = bad.encode()
@@ -114,11 +152,13 @@ class PageTests(unittest.TestCase):
         for path in ("", "zh/"):
             markup = (ROOT / "docs" / path / "index.html").read_text("utf-8")
             tag = markup.split("/releases/download/")[1].split("/")[0]
-            self.assertEqual(len(check_page(markup, SITE + path, tag, website=True)), 6)
+            self.assertEqual(len(check_page(markup, SITE + path, tag, website=True)), 9)
             for bad in [markup.replace('id="demo-guard"', 'id="demo-draft"'),
                         markup.replace("schema-explorer.gif", "wrong.gif", 1),
                         markup.replace('id="demo-impact"', 'id="demo-rollback"'),
                         markup.replace("transaction-rollback.gif", "impact-estimate.gif", 1),
+                        markup.replace('id="demo-unlock"', 'id="demo-review"'),
+                        markup.replace("row-thresholds.gif", "prod-review.gif", 1),
                         markup + '<img id="demo-impact" data-gif="/pg-guard/images/impact-estimate.gif">',
                         markup.replace(".zip.sha256", ".zip", 1)]:
                 with self.assertRaises(ValueError):

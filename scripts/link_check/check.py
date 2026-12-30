@@ -65,8 +65,8 @@ def inspect_gif(url):
     return sha256(data).digest()
 
 
-def verify_page(markup, base, tag, *, website=False, compare=True, suffix=""):
-    urls = check_page(markup, base, tag, website=website)
+def verify_page(markup, base, tag, *, website=False, release=False, compare=True, suffix=""):
+    urls = check_page(markup, base, tag, website=website, release=release)
     for url in urls:
         digest = inspect_gif(url + suffix)
         if compare:
@@ -78,8 +78,8 @@ def verify_page(markup, base, tag, *, website=False, compare=True, suffix=""):
 
 def verify_release_notes(tag):
     url = GITHUB + "releases/tag/" + tag
-    # All six demos are required, but a release can pin them to earlier commits.
-    return verify_page(fetch(url).decode(), url, tag, compare=False)
+    # A release can pin recordings to earlier commits.
+    return verify_page(fetch(url).decode(), url, tag, release=True, compare=False)
 
 
 def verify_site(path, tag, published_branch):

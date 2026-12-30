@@ -154,11 +154,19 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 | Staging | 默认开启 | 可选 | 开启 |
 | Prod | 强制开启 | 保存为只读，可临时解锁 | 关闭 |
 
+以下三段 v0.4.0 演示均使用本地 PostgreSQL 示例库，连接标记为 **Prod**。
+
+<a id="prod-unlock"></a>
+
 ### v0.4.0 · Prod 临时写入授权
 
 所有 Prod 连接均保存为只读，包括升级前已允许写入的连接。在工作台点击 **Read-only · Unlock**，核对目标后，可授权执行**一个批次**（**One batch**，5 分钟内有效），也可临时开启 **5、15 或 30 分钟**的写入权限。点击 **Lock now** 可提前恢复只读。授权只保存在 Rust 后端内存中，切换连接或关闭应用后失效。
 
-解锁后，只有单条可识别的只读语句可免事务复核。Prod 写入（包括 **Draft Diff**）必须在事务中执行。核对 **Uncommitted** 状态下的执行结果后，选择 **Roll back** 回滚或 **Commit… → Confirm commit** 提交。复核时间取 **120 秒**和授权剩余时间中的较短者。授权到期时，后端会取消仍在执行的写入，或回滚待确认的事务。不支持事务复核的批次会被拒绝。
+![授予 5 分钟写入权限，查看倒计时，再点击 Lock now 提前恢复只读](docs/images/prod-unlock.gif)
+
+[查看临时授权截图](docs/images/prod-unlock.jpg) · [在官网观看](https://liuguowei4.github.io/pg-guard/zh/?demo=unlock#demos)
+
+<a id="row-thresholds"></a>
 
 ### v0.4.0 · 影响行数阈值
 
@@ -172,7 +180,25 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 
 按触发的最高级别处理。三个阈值均为 0 至 1,000,000,000 的整数，须从小到大设置，允许相等。在 Prod 中，上述写入无法预估时也需确认。
 
+演示中的 `UPDATE` 用 `WHERE status = 'cancelled'` 筛选订单。PostgreSQL 预估会影响 **120 行**，超过 **100 行**的二次确认阈值。点击 **Cancel** 后，120 条订单都保持原状。
+
+![带 WHERE 的 UPDATE 预估影响 120 行，SQL 护栏在执行前要求确认](docs/images/row-thresholds.gif)
+
+[查看阈值拦截截图](docs/images/row-thresholds.jpg) · [在官网观看](https://liuguowei4.github.io/pg-guard/zh/?demo=thresholds#demos)
+
 Draft Diff 预览按主键分组统计行数。开启护栏时，如果行数超过最高阈值，也必须复核事务。在托管事务中，如果数据库返回的实际写入行数超过最高阈值，提交前还需勾选确认已核对行数。
+
+<a id="prod-review"></a>
+
+### v0.4.0 · 生产环境写操作强制事务复核
+
+即使只更新一行，Prod 也要求复核。演示中，`RETURNING` 显示库存从 **86 降至 85**，事务仍处于 **Uncommitted** 状态。此时可以选择 **Roll back** 撤销修改，或点击 **Commit… → Confirm commit** 确认提交。
+
+![复核 Prod 中尚未提交的库存变更，确认提交后重新查看库存为 85](docs/images/prod-review.gif)
+
+[查看提交复核截图](docs/images/prod-review.jpg) · [在官网观看](https://liuguowei4.github.io/pg-guard/zh/?demo=review#demos)
+
+解锁后，只有单条可识别的只读语句可免事务复核。Prod 写入（包括 **Draft Diff**）必须在事务中执行。复核时间取 **120 秒**和授权剩余时间中的较短者。授权到期时，后端会取消仍在执行的写入，或回滚待确认的事务。不支持事务复核的批次会被拒绝。
 
 ### 其他保护
 
@@ -304,7 +330,7 @@ npm run tauri dev
 
 [演示与下载检查](https://github.com/liuguowei4/pg-guard/actions/workflows/links.yml)会在每次推送、发布正式版或预发布版时运行。推送时检查最近公开发布的版本，包含预发布版。发布时检查本次发布的标签。修改发布说明或替换附件后，可以在 `main` 分支点击 **Run workflow** 重新检查。
 
-中英文 README、中英文官网和发布说明这五个页面都必须包含完整的 6 段 GIF，包括影响行数预估和事务回滚演示。每段演示在每页只能出现一次。工作流会逐帧解码 GIF，并用 Chrome 打开官网两种语言共 12 个演示标签页。
+两份 README、中英文官网和新版发布说明都必须包含完整的 9 段 GIF，每段在每页只出现一次。v0.3.0 和 v0.4.0 发布说明也可以保留原有的完整 6 段演示。工作流会逐帧解码 GIF，并用 Chrome 打开官网两种语言共 18 个演示标签页。
 
 发版时请同步更新这五个页面的 Windows x64 ZIP 和 SHA256 链接。工作流会下载两个文件、核对校验值并逐项读取压缩包，不会运行客户端。
 

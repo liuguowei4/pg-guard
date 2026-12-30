@@ -88,13 +88,17 @@
       <div class="wrap tour-layout">
         <div class="tour-copy">
           <h2 id="tour-title">See it in action</h2>
+          <p class="demo-note"><span>New in v0.4.0</span> Prod demos use a local database.</p>
           <div class="tabs" role="tablist" aria-label="Choose a demo">
             <button type="button" role="tab" id="tab-guard" aria-controls="panel-guard" aria-selected="true" tabindex="0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#shield"/></svg>SQL guard</button>
-            <button type="button" role="tab" id="tab-impact" aria-controls="panel-impact" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#impact"/></svg>Impact estimate</button>
+            <button type="button" role="tab" id="tab-impact" aria-controls="panel-impact" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#impact"/></svg>Estimate</button>
             <button type="button" role="tab" id="tab-rollback" aria-controls="panel-rollback" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#rollback"/></svg>Rollback</button>
             <button type="button" role="tab" id="tab-draft" aria-controls="panel-draft" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#diff"/></svg>Draft Diff</button>
             <button type="button" role="tab" id="tab-schema" aria-controls="panel-schema" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#schema"/></svg>Schema</button>
-            <button type="button" role="tab" id="tab-completion" aria-controls="panel-completion" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#completion"/></svg>Autocomplete</button>
+            <button type="button" role="tab" id="tab-completion" aria-controls="panel-completion" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#completion"/></svg>Completion</button>
+            <button type="button" role="tab" class="new" id="tab-unlock" aria-controls="panel-unlock" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0M12 14v3"/></svg>Unlock Prod</button>
+            <button type="button" role="tab" class="new" id="tab-thresholds" aria-controls="panel-thresholds" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>Thresholds</button>
+            <button type="button" role="tab" class="new" id="tab-review" aria-controls="panel-review" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="18" rx="2"/><path d="M9 2v4m6-4v4m-7 7 3 3 5-6"/></svg>Prod review</button>
           </div>
           <div id="panel-guard" role="tabpanel" aria-labelledby="tab-guard" tabindex="0">
             <h3>Catch a missing WHERE</h3>
@@ -126,7 +130,23 @@
             <p>Type <code>p.</code> to see product columns and their types. Type <code>un</code> and press <strong>Tab</strong> to insert <code>p."unit_price"</code>. In the outer query, <code>c.</code> offers just the CTE’s two output names, <code>item</code> and <code>price</code>.</p>
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#column-completion">Try column completion</a>
           </div>
+          <div id="panel-unlock" role="tabpanel" aria-labelledby="tab-unlock" tabindex="0" hidden>
+            <h3>Unlock Prod for five minutes</h3>
+            <p>Choose <strong>Read-only · Unlock</strong>, check the connection and allow writes for five minutes. The countdown shows how much time is left. Choose <strong>Lock now</strong> to return to read-only mode early.</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#prod-unlock">Explore temporary write access</a>
+          </div>
+          <div id="panel-thresholds" role="tabpanel" aria-labelledby="tab-thresholds" tabindex="0" hidden>
+            <h3>Why confirm a filtered UPDATE?</h3>
+            <p>Even with <code>WHERE</code>, this <code>UPDATE</code> could change <strong>120 orders</strong>. That estimate exceeds the default 100-row confirmation threshold. Choose <strong>Cancel</strong> to leave the orders unchanged.</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#row-thresholds">See all three row thresholds</a>
+          </div>
+          <div id="panel-review" role="tabpanel" aria-labelledby="tab-review" tabindex="0" hidden>
+            <h3>Review Prod writes before commit</h3>
+            <p>Unlock <strong>One batch</strong> and reduce stock for product 1 from <code>86</code> to <code>85</code>. Prod writes stay <strong>Uncommitted</strong> for review. Verify that only one row changed, then choose <strong>Commit…</strong> and <strong>Confirm commit</strong>. Prod returns to read-only mode.</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#prod-review">How transaction review works</a>
+          </div>
           <noscript>
+            <p>New in v0.4.0 &nbsp; <a href="./images/prod-unlock.gif">Temporary Prod writes</a> · <a href="./images/row-thresholds.gif">Row thresholds</a> · <a href="./images/prod-review.gif">Mandatory transaction review</a></p>
             <p>View recordings &nbsp; <a href="./images/sql-guard.gif">SQL guard</a> · <a href="./images/impact-estimate.gif">Impact estimate</a> · <a href="./images/transaction-rollback.gif">Rollback</a> · <a href="./images/draft-diff.gif">Draft Diff</a> · <a href="./images/schema-explorer.gif">Schema</a> · <a href="./images/column-completion.gif">Autocomplete</a></p>
           </noscript>
         </div>
@@ -138,6 +158,9 @@
             <img id="demo-draft" src="./images/draft-diff.jpg" data-gif="./images/draft-diff.gif" data-duration="15" loading="lazy" width="1040" height="688" alt="Draft Diff compares 39.90 with 34.90 and previews the UPDATE for product 1." hidden>
             <img id="demo-schema" src="./images/schema-explorer.jpg" data-gif="./images/schema-explorer.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="The public.orders inspector shows column types, indexes and the foreign key to products." hidden>
             <img id="demo-completion" src="./images/column-completion.jpg" data-gif="./images/column-completion.gif" data-duration="12" loading="lazy" width="1040" height="688" alt="Column suggestions for products and the item and price aliases in the catalog CTE." hidden>
+            <img id="demo-unlock" src="./images/prod-unlock.jpg" data-gif="./images/prod-unlock.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="Prod shows a five-minute write countdown and a Lock now button to restore read-only mode." hidden>
+            <img id="demo-thresholds" src="./images/row-thresholds.jpg" data-gif="./images/row-thresholds.gif" data-duration="11" loading="lazy" width="1040" height="688" alt="SQL guard asks for confirmation because the estimate of 120 orders exceeds 100 rows." hidden>
+            <img id="demo-review" src="./images/prod-review.jpg" data-gif="./images/prod-review.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="Prod holds the stock update for one row in an uncommitted transaction until the user confirms." hidden>
             <figcaption>
               <span class="clock"></span>
               <button type="button" class="switch">

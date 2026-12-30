@@ -154,17 +154,33 @@ p { color: var(--body); line-height: 1.68; }
 
 .tour { background: var(--wash); border-block: 1px solid #e2ebf9; }
 .tour-layout, .install { display: grid; grid-template-columns: minmax(0, 34fr) minmax(0, 60fr); align-items: center; gap: 6%; padding-block: 5.6rem; }
-.tabs { display: none; margin: 1.6rem 0; gap: .5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.demo-note { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem .85rem; font-size: .875rem; }
+.demo-note span { display: none; align-items: center; gap: .35rem; font-weight: 600; color: var(--blue); }
+.ready .demo-note span { display: inline-flex; }
+.demo-note span::before, .tabs .new::after {
+  content: "";
+  width: .4rem;
+  height: .4rem;
+  border-radius: 50%;
+  background: var(--blue);
+}
+.tabs .new::after { position: absolute; top: .38rem; right: .38rem; }
+.tabs { display: none; margin: 1rem 0 1.4rem; gap: .5rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ready .tabs { display: grid; }
 .tabs button {
+  position: relative;
+  flex-direction: column;
+  gap: .25rem;
   background: #ffffffbc;
   border: 1px solid #d2dfee;
   border-radius: 9px;
   color: var(--body);
-  font-size: .94rem;
+  font-size: .9rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
   font-weight: 600;
   min-height: 44px;
-  padding: .6rem .25rem;
+  padding: .55rem .2rem;
 }
 .tabs button:hover { color: var(--blue); border-color: #86acf4; }
 .tabs button[aria-selected=true] { background: #e7f0ff; color: var(--blue); border-color: currentColor; box-shadow: inset 0 0 0 .5px; }
@@ -215,7 +231,7 @@ footer { border-top: 1px solid var(--line); }
   .tour-layout, .install { gap: 4%; grid-template-columns: minmax(0, 38fr) minmax(0, 58fr); }
 }
 @media (min-width: 560px) and (max-width: 920px) {
-  .tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tabs button { flex-direction: row; gap: .5rem; }
 }
 @media (max-width: 920px) {
   :root { --bar: 66px; }
@@ -229,7 +245,6 @@ footer { border-top: 1px solid var(--line); }
   .tour-layout, .install { padding-block: 4rem; }
   .tour-layout { grid-template-columns: minmax(0, 1fr); gap: 1.7rem; }
   .tour-copy { max-width: 44rem; }
-  .tabs { margin: 1rem 0 1.4rem; }
 }
 @media (max-width: 800px) {
   .wrap { width: min(90%, 640px); }
@@ -276,7 +291,8 @@ footer { border-top: 1px solid var(--line); }
   figcaption { padding-inline: .5rem; gap: .18rem; }
   .symbol { width: 2.65rem; height: 2.65rem; }
   .symbol .icon { width: 1.5rem; height: 1.5rem; }
-  .tabs button { gap: .35rem; font-size: .9rem; }
+  .tabs { gap: .35rem; }
+  .tabs button { font-size: .875rem; }
   .ready nav { gap: .5rem; font-size: .88rem; }
 }
 @media (max-width: 365px) {

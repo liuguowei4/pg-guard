@@ -29,10 +29,10 @@ jobs:
         run: 'python -m pip install --only-binary=:all: -r scripts/link_check/requirements.txt'
       - name: Test the checker offline
         run: python -m unittest discover -s scripts/link_check -v -b
-      - name: Verify six GIFs per page and Windows downloads across READMEs, Pages and release notes
+      - name: Verify nine demos on READMEs and Pages, published recordings and Windows downloads
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: python scripts/link_check/check.py
-      - name: Open all twelve demo tabs in Chrome
+      - name: Open all eighteen demo tabs in Chrome
         run: python scripts/link_check/browser.py

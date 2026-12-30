@@ -11,13 +11,19 @@ from PIL import Image, ImageSequence
 from assets import download_urls
 
 SITE = "https://liuguowei4.github.io/pg-guard/"
-DEMOS = {
+EARLIER_DEMOS = {
     "guard": "sql-guard.gif",
     "impact": "impact-estimate.gif",
     "rollback": "transaction-rollback.gif",
     "draft": "draft-diff.gif",
     "schema": "schema-explorer.gif",
     "completion": "column-completion.gif",
+}
+DEMOS = {
+    **EARLIER_DEMOS,
+    "unlock": "prod-unlock.gif",
+    "thresholds": "row-thresholds.gif",
+    "review": "prod-review.gif",
 }
 
 
@@ -37,7 +43,7 @@ class Page(HTMLParser):
             self.images.append(attr)
 
 
-def check_page(markup, base, tag, *, website=False):
+def check_page(markup, base, tag, *, website=False, release=False):
     """Return the actual GIF URLs only after validating every link and its target."""
     page = Page(markup)
     downloads = [href for href in page.links
@@ -61,7 +67,10 @@ def check_page(markup, base, tag, *, website=False):
             if img.get("src") and urlsplit(img["src"]).path.endswith(".gif")]
     names = Counter(urlsplit(url).path.rsplit("/", 1)[-1] for url in urls)
     required = Counter(DEMOS.values())
-    if names != required:
+    # These published notes predate the three Prod recordings. Only the
+    # original complete set is an alternative to the full current set.
+    earlier = release and tag in {"v0.3.0", "v0.4.0"} and names == Counter(EARLIER_DEMOS.values())
+    if names != required and not earlier:
         missing = sorted((required - names).elements())
         extra = sorted((names - required).elements())
         raise ValueError(f"Missing GIFs: {missing}. Duplicate or unexpected GIFs: {extra}")
