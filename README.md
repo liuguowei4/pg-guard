@@ -16,14 +16,14 @@
 <p align="center">
   PG Guard is a local-first PostgreSQL desktop client. No cloud account or telemetry.<br>
   Prod starts read-only. <a href="#sql-guard">SQL guard</a> flags risky statements. <a href="#draft-diff">Draft Diff</a> previews edits and SQL before commit.<br>
-  New in v0.4.0 · <a href="#production-behavior">Temporary Prod writes, row thresholds and mandatory transaction review</a>.<br>
+  New in v0.5.0 · <a href="#session-activity-and-write-impact">Session monitoring, lock chains, transaction alerts and row count comparisons</a>.<br>
   Watch <a href="#explore-a-schema">schema inspection</a> and <a href="#column-completion">SQL column completion</a> in action.
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip">Download for Windows x64 (ZIP)</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip.sha256">SHA256 checksum</a>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.4.0">v0.4.0 pre-release notes</a>
+  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.5.0/PG-Guard-0.5.0-windows-x64.zip">Download for Windows x64 (ZIP)</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.5.0/PG-Guard-0.5.0-windows-x64.zip.sha256">SHA256 checksum</a>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.5.0">v0.5.0 pre-release notes</a>
 </p>
 
 <details>
@@ -32,7 +32,7 @@
 This unsigned preview requires the Microsoft Edge WebView2 Runtime. Download the ZIP and its checksum, then open PowerShell in the download folder.
 
 ```powershell
-Get-FileHash .\PG-Guard-0.4.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\PG-Guard-0.5.0-windows-x64.zip -Algorithm SHA256
 ```
 
 Compare the hash with the value in the `.sha256` file, ignoring letter case. If they match, extract the ZIP and run `pg-guard.exe`.
@@ -148,7 +148,7 @@ Click the structure icon to the right of a table or view to open the full inspec
 
 ## Session activity and write impact
 
-These features are in the v0.5.0 development build. The Windows download above is still v0.4.0.
+Before committing, check which sessions are waiting on your transaction and how many rows each statement actually changed.
 
 - Open **Activity** in the connection bar, even while a query runs. Filter the current database by PID, user, application or wait event. **Slow** marks active queries running for at least 3 seconds. Transactions open for at least 60 seconds have a separate filter.
 - Select a PID to follow a lock chain from **waiter → blocker**. A blocker can itself be waiting. Choose a related PID to inspect the next session. The panel is read-only. It cannot cancel or terminate other sessions.

@@ -16,14 +16,14 @@
 <p align="center">
   PG Guard 是本地优先的 PostgreSQL 桌面客户端，无需云账号，不采集遥测数据。<br>
   生产连接默认只读。<a href="#sql-护栏">SQL 护栏</a>标出高危语句，<a href="#draft-diff">Draft Diff</a> 让你在提交前核对新旧值和生成的 SQL。<br>
-  v0.4.0 新增<a href="#生产护栏">Prod 临时写入授权、影响行数阈值拦截和强制事务复核</a>。<br>
+  v0.5.0 新增<a href="#会话监控与写入影响对比">会话监控、锁阻塞链、事务风险提醒与影响行数对比</a>。<br>
   观看实录，了解如何<a href="#浏览数据库结构">浏览表结构</a>和<a href="#字段补全">自动补全 SQL 字段</a>。
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip">下载 Windows x64 版（ZIP）</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.4.0/PG-Guard-0.4.0-windows-x64.zip.sha256">SHA256 校验文件</a>
-  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.4.0">v0.4.0 预发布说明</a>
+  <strong><a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.5.0/PG-Guard-0.5.0-windows-x64.zip">下载 Windows x64 版（ZIP）</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/download/v0.5.0/PG-Guard-0.5.0-windows-x64.zip.sha256">SHA256 校验文件</a>
+  &nbsp; · &nbsp; <a href="https://github.com/liuguowei4/pg-guard/releases/tag/v0.5.0">v0.5.0 预发布说明</a>
 </p>
 
 <details>
@@ -32,7 +32,7 @@
 此预览版尚未进行代码签名，运行需要 Microsoft Edge WebView2 Runtime。下载 ZIP 和校验文件后，在下载目录中打开 PowerShell，运行以下命令。
 
 ```powershell
-Get-FileHash .\PG-Guard-0.4.0-windows-x64.zip -Algorithm SHA256
+Get-FileHash .\PG-Guard-0.5.0-windows-x64.zip -Algorithm SHA256
 ```
 
 将输出的哈希值与 `.sha256` 文件中的值进行比对，字母大小写不影响结果。确认一致后解压 ZIP，运行 `pg-guard.exe`。
@@ -148,7 +148,7 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 
 ## 会话监控与写入影响对比
 
-以下功能已加入 v0.5.0 开发版。页面顶部的 Windows 下载仍是 v0.4.0。
+提交前，你可以查看哪些会话正在等当前事务释放锁，并核对每条语句实际影响的行数。
 
 - 点击连接栏的 **Activity**，可在查询运行期间查看当前数据库的会话。支持按 PID、用户、应用或等待事件筛选。**Slow** 标出已运行至少 3 秒的活跃查询，也可以单独筛选持续至少 60 秒的事务。
 - 选中 PID，按**等待方 → 阻塞方**查看锁阻塞链。阻塞别人的会话也可能在等待另一把锁。点击链中的 PID 就能继续查看该会话。面板只读，不提供取消或终止其他会话的操作。
