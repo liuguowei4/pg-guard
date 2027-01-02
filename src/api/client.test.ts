@@ -9,6 +9,17 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 beforeEach(() => { vi.clearAllMocks(); });
 
+it("requests read-only observations without SQL, write grants or arbitrary backend PIDs", async () => {
+  await api.activity("prod");
+  await api.activity("prod", true);
+  await api.transactionRisk("prod", "pending");
+  expect(vi.mocked(invoke).mock.calls).toEqual([
+    ["database_activity", {id: "prod", includeSql: false}],
+    ["database_activity", {id: "prod", includeSql: true}],
+    ["transaction_risk", {id: "prod", token: "pending"}],
+  ]);
+});
+
 it("keeps the temporary grant separate from the one-use approval and the transaction ticket", async () => {
   const table = { schema: "public", name: "orders" };
   await api.unlockWrites("prod", 0);

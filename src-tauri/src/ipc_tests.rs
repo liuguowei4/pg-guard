@@ -134,6 +134,7 @@ fn prod_unlock_thresholds_and_review_across_editor_and_draft() {
         )
     };
     let history = || invoke("query_history", json!({"id":id})).unwrap();
+    let observe = |tx: &Value| invoke("transaction_risk", json!({"id":id,"token":tx["token"]}));
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let setup = format!(
             "CREATE TABLE public.{table}(id int primary key, status text);
@@ -152,16 +153,109 @@ fn prod_unlock_thresholds_and_review_across_editor_and_draft() {
         let held = run(&update, &once, &Value::Null).unwrap();
         let tx = &held["transaction"];
         assert_eq!(held["results"][0]["rows"][0][0], "paid");
+        assert_eq!(held["impact"][0]["estimated"], 1);
+        assert_eq!(held["impact"][0]["actual"], 1);
+        assert_eq!(held["impact"][0]["statement"], 1);
         assert_eq!(tx["affected"], 1);
         assert_eq!(tx["overLimit"], false);
+        assert!(invoke(
+            "transaction_risk",
+            json!({"id":local_id,"token":tx["token"]})
+        )
+        .is_err());
+        assert!(observe(&json!({"token":"stale"})).is_err());
+        let identity = observe(tx).unwrap();
+        assert!(identity["pid"].is_number());
+        assert!(identity["transactionMs"].is_number());
+        assert_eq!(identity["blockedPids"], json!([]));
+        // The review holds this row. A second session must wait until rollback,
+        // while a third, independent observation can still inspect the graph.
+        let waiter_profile = pg_core::Profile {
+            host: "127.0.0.1".into(),
+            port: profile["port"].as_u64().unwrap() as u16,
+            database: profile["database"].as_str().unwrap().into(),
+            user: "postgres".into(),
+            ..Default::default()
+        };
+        let secret = password.clone();
+        let wait_sql = format!(
+            "SET statement_timeout='12s'; SELECT status FROM public.{table} WHERE id=1 FOR UPDATE"
+        );
+        let waiter = std::thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(pg_core::postgres::query(
+                    &waiter_profile,
+                    secret.as_deref(),
+                    &wait_sql,
+                    false,
+                    tokio_util::sync::CancellationToken::new(),
+                ))
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(7);
+        let risk = loop {
+            let risk = observe(tx).unwrap();
+            if !risk["blockedPids"].as_array().unwrap().is_empty() {
+                break risk;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "did not detect the waiter"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        };
+        assert_eq!(risk["pid"], identity["pid"]);
+        assert_eq!(risk["blockedPids"].as_array().unwrap().len(), 1);
+        let graph = invoke("database_activity", json!({"id":id})).unwrap();
+        let sessions = graph["sessions"].as_array().unwrap();
+        assert!(sessions.iter().all(|s| s["sql"].is_null()));
+        let waiting = sessions
+            .iter()
+            .find(|s| s["pid"] == risk["blockedPids"][0])
+            .unwrap();
+        assert_eq!(waiting["waitType"], "Lock");
+        assert!(waiting["blockers"]
+            .as_array()
+            .unwrap()
+            .contains(&risk["pid"]));
         assert_eq!(history(), before);
         assert_eq!(finish(tx, false, None).unwrap(), "rolledBack");
+        assert_eq!(
+            waiter.join().unwrap().unwrap().rows[0][0].as_deref(),
+            Some("pending")
+        );
+        assert!(observe(tx).is_err());
         assert_eq!(remaining(&once), 0);
         assert!(run(&update, &once, &Value::Null).is_err());
         assert_eq!(count_paid(), "0");
         assert_eq!(history(), before);
 
         let timed = unlock(5);
+        // Planning sees no paid rows yet. The second write sees all 12 because
+        // the first statement changed them in this very transaction.
+        let changed = format!(
+            "UPDATE public.{table} SET status='paid' WHERE id > 0;
+            SELECT 42; UPDATE public.{table} SET status='checked' WHERE status='paid'"
+        );
+        let warning = run(&changed, &timed, &Value::Null).unwrap();
+        assert_eq!(warning["status"], "warning");
+        let preview = run(&changed, &timed, &warning["token"]).unwrap();
+        let impacts = preview["impact"].as_array().unwrap();
+        assert_eq!(impacts.len(), 2);
+        assert_eq!(impacts[0]["statement"], 1);
+        assert_eq!(impacts[0]["estimated"], 12);
+        assert_eq!(impacts[0]["actual"], 12);
+        assert_eq!(impacts[1]["statement"], 3);
+        assert!(impacts[1]["estimated"].as_u64().unwrap() < 12);
+        assert_eq!(impacts[1]["actual"], 12);
+        assert_eq!(preview["transaction"]["affected"], 24);
+        assert_eq!(
+            finish(&preview["transaction"], false, None).unwrap(),
+            "rolledBack"
+        );
+        assert_eq!(history(), before);
         let big = format!("UPDATE public.{table} SET status='paid' WHERE id > 0; SELECT 42");
         let warning = run(&big, &timed, &Value::Null).unwrap();
         assert_eq!(warning["status"], "warning");
@@ -171,6 +265,11 @@ fn prod_unlock_thresholds_and_review_across_editor_and_draft() {
         assert_eq!(count_paid(), "0");
         // A false checkbox cannot override the backend's Prod transaction rule.
         let held = run(&big, &timed, &warning["token"]).unwrap();
+        assert_eq!(
+            held["impact"][0]["estimated"],
+            warning["estimates"][0]["rows"]
+        );
+        assert_eq!(held["impact"][0]["actual"], 12);
         let tx = &held["transaction"];
         assert_eq!(tx["affected"], 12);
         assert_eq!(tx["overLimit"], true);
@@ -197,6 +296,7 @@ fn prod_unlock_thresholds_and_review_across_editor_and_draft() {
         )
         .unwrap();
         assert_eq!(held["transaction"]["affected"], 1);
+        assert!(observe(&held["transaction"]).unwrap()["pid"].is_number());
         assert_eq!(history()[0]["source"], "editor");
         assert_eq!(
             finish(&held["transaction"], true, None).unwrap(),

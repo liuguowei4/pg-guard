@@ -1,6 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type {
-  DbObject, DraftPreview, DraftResult, Edit, GrantMinutes, HistoryEntry, Outcome, Profile,
+  ActivitySnapshot, DbObject, DraftPreview, DraftResult, Edit, GrantMinutes, HistoryEntry, Outcome, Profile, TransactionRisk,
   QueryResult, RelationDetails, Table, TransactionOutcome, Warning, WriteGrant,
 } from "./types";
 
@@ -28,6 +28,8 @@ export const api = {
       id, token, commit, ...(commit && acknowledgedRows != null && {acknowledgedRows}),
     }),
   transactionStatus: (id: string, token: string) => command<number>("transaction_status", {id, token}),
+  activity: (id: string, includeSql = false) => command<ActivitySnapshot>("database_activity", {id, includeSql}),
+  transactionRisk: (id: string, token: string) => command<TransactionRisk>("transaction_risk", {id, token}),
   cancel: () => command<void>("cancel_query"),
   preview: (id: string, table: Table, primaryKey: string[], edits: Edit[], grant?: string) =>
     command<DraftPreview & {token:string}>("preview_diff", {id, table, primaryKey, edits, ...(grant && {grant})}),

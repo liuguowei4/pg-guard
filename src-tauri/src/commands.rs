@@ -17,11 +17,14 @@ use std::time::Instant;
 use tauri::State;
 use tokio_util::sync::CancellationToken;
 
+pub mod monitoring;
+
 pub struct Desktop {
     store: Mutex<Store>,
     policy: Mutex<Policy>,
     running: Mutex<Option<CancellationToken>>,
     transactions: Transactions,
+    monitors: monitoring::Monitors,
     grants: Grants,
 }
 
@@ -38,6 +41,7 @@ impl Desktop {
             policy: Mutex::default(),
             running: Mutex::default(),
             transactions: Transactions::default(),
+            monitors: monitoring::Monitors::default(),
             grants: Grants::default(),
         }
     }
@@ -184,6 +188,45 @@ pub struct StatementSource {
     sql: String,
 }
 
+#[derive(Serialize)]
+pub struct ImpactRow {
+    statement: usize,
+    command: &'static str,
+    estimated: Option<u64>,
+    actual: Option<u64>,
+    partial: bool,
+    reason: Option<String>,
+}
+
+fn dml(command: &str) -> bool {
+    matches!(command, "UPDATE" | "DELETE" | "INSERT" | "MERGE")
+}
+
+fn compare_impact(
+    projections: Vec<thresholds::Projection>,
+    results: &[StatementResult],
+) -> Vec<ImpactRow> {
+    projections
+        .into_iter()
+        .filter_map(|row| {
+            // Match the original one-based statement number, even when reads
+            // and plain EXPLAIN plans are interleaved with the writes.
+            let result = results.get(row.statement.checked_sub(1)?)?;
+            let command = result.command?;
+            Some(ImpactRow {
+                statement: row.statement,
+                command,
+                estimated: row.estimated,
+                // Neither a SELECT over a writable CTE nor EXPLAIN ANALYZE
+                // reports the underlying writes in its command tag.
+                actual: dml(command).then_some(result.data.affected),
+                partial: row.partial,
+                reason: row.reason,
+            })
+        })
+        .collect()
+}
+
 fn locate_failure(
     sql: &str,
     completed: usize,
@@ -238,6 +281,8 @@ pub enum Outcome {
     Complete {
         results: Vec<StatementResult>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
+        impact: Vec<ImpactRow>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
         notices: Vec<Warning>,
         #[serde(skip_serializing_if = "Option::is_none")]
         transaction: Option<Ticket>,
@@ -269,7 +314,7 @@ fn affected_rows(sql: &str, results: &[StatementResult]) -> (Option<u64>, bool) 
     let mut total: Option<u64> = None;
     for result in results {
         match result.command.unwrap_or_default() {
-            "UPDATE" | "DELETE" | "INSERT" | "MERGE" => {
+            command if dml(command) => {
                 total = Some(
                     total
                         .unwrap_or_default()
@@ -311,9 +356,10 @@ pub async fn run_query(
     }
     let mut required = profile.environment == Environment::Prod && !profile.read_only;
     managed |= required;
-    let warnings = state
-        .policy()?
-        .check_run(&profile, &sql, token.as_deref(), managed)?;
+    let (warnings, mut projections) =
+        state
+            .policy()?
+            .check_run(&profile, &sql, token.as_deref(), managed)?;
     let password = state.db()?.password(&profile)?;
     let mut notices = Vec::new();
     if token.is_none() && !profile.read_only && profile.guard {
@@ -333,6 +379,7 @@ pub async fn run_query(
         }
         required |= assessment.require_transaction;
         managed |= required;
+        projections = assessment.projections;
         if !assessment.warnings.is_empty() {
             let can_transact = transaction::supported_batch(&sql);
             if managed && !can_transact {
@@ -341,7 +388,9 @@ pub async fn run_query(
                         .into(),
                 );
             }
-            let token = state.policy()?.review_run(&profile, &sql, managed);
+            let token = state
+                .policy()?
+                .review_run(&profile, &sql, managed, projections);
             return Ok(Outcome::Warning {
                 warnings: assessment.warnings,
                 notices: assessment.notices,
@@ -438,6 +487,7 @@ pub async fn run_query(
                 None
             };
             Outcome::Complete {
+                impact: compare_impact(projections, &results),
                 results,
                 notices,
                 transaction,
@@ -698,4 +748,54 @@ pub async fn query_history(
 #[tauri::command]
 pub async fn clear_history(state: State<'_, Desktop>, id: String) -> Result<(), String> {
     state.db()?.clear_history(&id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compare_matches_the_write_tag_not_displayed_rows_or_plan_results() {
+        let result = |command, affected| StatementResult {
+            command,
+            data: QueryResult {
+                affected,
+                truncated: true,
+                ..Default::default()
+            },
+        };
+        let projected = |statement, estimated, partial| thresholds::Projection {
+            statement,
+            estimated,
+            partial,
+            reason: None,
+        };
+        let rows = compare_impact(
+            vec![
+                projected(2, Some(1), false),
+                projected(4, Some(12), true),
+                projected(5, None, false),
+                projected(6, Some(10), false),
+                projected(7, Some(2), false),
+            ],
+            &[
+                result(Some("SELECT"), 3),
+                result(Some("UPDATE"), 6_000),
+                result(Some("EXPLAIN"), 8),
+                result(Some("SELECT"), 7),
+                result(Some("DELETE"), 0),
+                result(Some("TRUNCATE"), 0),
+                result(None, 2),
+            ],
+        );
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].statement, 2);
+        assert_eq!(rows[0].actual, Some(6_000));
+        assert_eq!(rows[1].estimated, Some(12));
+        assert!(rows[1].partial);
+        assert_eq!(rows[1].actual, None);
+        assert_eq!(rows[2].estimated, None);
+        assert_eq!(rows[2].actual, Some(0));
+        assert_eq!(rows[3].actual, None);
+    }
 }

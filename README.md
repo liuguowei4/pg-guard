@@ -146,6 +146,19 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 
 Click the structure icon to the right of a table or view to open the full inspector. Filter the current section, copy quoted names or definitions and use **Refresh structure** after a schema change. Metadata is fetched on demand in a read-only transaction and kept in memory until you refresh Explorer or switch connections. Inspecting structure adds nothing to History.
 
+## Session activity and write impact
+
+These features are in the v0.5.0 development build. The Windows download above is still v0.4.0.
+
+- Open **Activity** in the connection bar, even while a query runs. Filter the current database by PID, user, application or wait event. **Slow** marks active queries running for at least 3 seconds. Transactions open for at least 60 seconds have a separate filter.
+- Select a PID to follow a lock chain from **waiter → blocker**. A blocker can itself be waiting. Choose a related PID to inspect the next session. The panel is read-only. It cannot cancel or terminate other sessions.
+- During SQL editor or Draft Diff review, **View blocked sessions** shows which sessions are waiting directly on the pending transaction. A separate connection checks approximately every five seconds while the review is visible. Opening Activity does not pause automatic rollback. If visibility is limited, a missing count does not mean zero.
+- Expand the **Estimated / Actual / Difference** summary in Results for a successful guarded write. Each write keeps its original statement number. PG Guard compares the preflight estimate with the database's row count, even if the result grid was truncated. Draft Diff compares distinct previewed rows with rows updated. A count shown before commit or after rollback describes the execution, not a permanent change.
+
+PG Guard highlights at least 100 extra rows, or at least 10 extra rows with an increase of 50% or more. These cues apply to individual writes and comparable batch totals. They leave connection thresholds intact. Missing estimates and incomplete counts are labeled separately. Two writes to the same row count twice.
+
+Activity starts with a single snapshot. **Auto-refresh · 5s** and **Show SQL snippets** are opt-in. SQL snippets can include sensitive values and are limited to 1,024 characters per session. Activity data stays out of History. Closing the panel stops its refreshes. Each snapshot covers up to 500 other sessions in the current database. Permissions, sampling limits and changes between observations can hide dependencies.
+
 ## Production behavior
 
 | Environment | SQL guard | Read-only | History on open |

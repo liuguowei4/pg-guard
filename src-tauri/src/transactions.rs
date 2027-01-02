@@ -150,6 +150,20 @@ impl Transactions {
             .map_or(0, Held::remaining))
     }
 
+    /// Copy only the backend identity. The observer cannot use the held
+    /// session or extend the review window, even if its own connection stalls.
+    pub fn observer_target(
+        &self,
+        id: &str,
+        token: &str,
+    ) -> Result<pg_core::activity::Identity, String> {
+        self.lock()?
+            .as_ref()
+            .filter(|t| t.matches(id, token) && t.remaining() > 0)
+            .and_then(|t| t.session.identity())
+            .ok_or_else(|| "Cannot identify the pending transaction.".into())
+    }
+
     pub fn take(
         &self,
         id: &str,

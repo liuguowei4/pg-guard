@@ -7,6 +7,8 @@
 .target-bar strong { max-width: 30%; }
 .address { flex: 1; font: 12px var(--mono); color: var(--muted); }
 .target-bar button { font-size: 12px; }
+.target-bar .open-activity { color: #214fb9; }
+.target-bar button, .target-bar small { flex: none; white-space: nowrap; }
 .target-bar.Prod { box-shadow: inset 0 3px #ce2838; background: #fff9f8; }
 .target-bar.Prod .writable { color: #b42331; font-weight: 650; }
 .target-bar.Prod .temporary-writes { background: #ffe6e5; font-variant-numeric: tabular-nums; }
@@ -48,6 +50,15 @@
 .batch-impact, .impact-notices { padding: 7px 16px; font-size: 12px; line-height: 1.45; }
 .batch-impact { color: #344766; background: #f7f9fc; }
 .batch-impact.over-limit { color: #a92331; background: #fff1ef; }
+.tx-risk {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  padding: 6px 16px; min-height: 33px; font-size: 12px; color: #445877;
+  background: #f7f9fc; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums;
+}
+.tx-risk.caution { color: #804b00; background: #fff6df; }
+.tx-risk.blocking { color: #a92331; background: #fff1ef; }
+.tx-risk button { margin-left: auto; font-size: inherit; font-weight: 600; padding: 3px 6px; color: inherit; text-decoration: underline; }
+.sql-review .tx-risk { border: 0; padding: 8px 10px; border-radius: 5px; }
 .impact-notices { color: #804b00; background: #fff6df; overflow-y: auto; max-height: 68px; }
 .spacer { flex: 1; }
 .stop { background: #ffe7e7; color: #a92331; }

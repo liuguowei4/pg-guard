@@ -1,6 +1,7 @@
 //! A reviewed batch owns one private PostgreSQL session until the user decides.
 //! Dropping it never sends COMMIT. PostgreSQL aborts the transaction on disconnect.
 use crate::{
+    activity::Identity,
     guard::{parse_for_audit, statement_ranges},
     postgres::{collect, connect, db_error, BatchError, BatchResult, ErrorLocation, Session},
     Profile,
@@ -8,10 +9,13 @@ use crate::{
 use sqlparser::ast::{ObjectType, Statement};
 use std::{future::Future, ops::Range, time::Duration};
 use tokio::time::timeout;
-use tokio_postgres::Client;
+use tokio_postgres::{error::SqlState, Client};
 use tokio_util::sync::CancellationToken;
 
-pub struct Transaction(Session);
+pub struct Transaction {
+    session: Session,
+    identity: Option<Identity>,
+}
 
 #[derive(Debug)]
 pub enum FinishError {
@@ -142,7 +146,10 @@ impl Transaction {
             _ = cancel.cancelled() => return Err("Query cancelled before execution.".into()),
             result = connect(profile, password) => result?,
         };
-        let tx = Self(session);
+        let mut tx = Self {
+            session,
+            identity: None,
+        };
         // Keep stricter server limits. The idle timeout backs up the local
         // deadline if the UI or network disappears while a decision is pending.
         let begin = tx.client().batch_execute(
@@ -155,11 +162,33 @@ impl Transaction {
         );
         tx.cancellable(cancel, async { begin.await.map_err(db_error) })
             .await?;
+        // Capture identity inside BEGIN for transaction poolers. Never query the
+        // held connection during review, which would reset the server idle timer.
+        tx.identity = tx
+            .cancellable(cancel, async {
+                match Identity::capture(tx.client()).await {
+                    Ok(id) => Ok(Some(id)),
+                    // Restricted monitoring must not prevent normal review.
+                    Err(err) if err.code() == Some(&SqlState::INSUFFICIENT_PRIVILEGE) => {
+                        tx.client()
+                            .batch_execute("ROLLBACK TO SAVEPOINT pg_guard_batch")
+                            .await
+                            .map_err(db_error)?;
+                        Ok(None)
+                    }
+                    Err(err) => Err(db_error(err)),
+                }
+            })
+            .await?;
         Ok(tx)
     }
 
+    pub fn identity(&self) -> Option<Identity> {
+        self.identity
+    }
+
     pub(crate) fn client(&self) -> &Client {
-        &self.0.client
+        &self.session.client
     }
 
     pub(crate) async fn cancellable<T>(
@@ -170,7 +199,7 @@ impl Transaction {
         tokio::select! {
             biased;
             _ = cancel.cancelled() => {
-                self.0.cancel().await;
+                self.session.cancel().await;
                 Err("Query cancelled. The transaction was discarded.".into())
             }
             result = operation => result,
@@ -178,14 +207,14 @@ impl Transaction {
     }
 
     pub fn is_closed(&self) -> bool {
-        self.0.client.is_closed()
+        self.session.client.is_closed()
     }
 
     pub async fn finish(self, commit: bool) -> Result<(), FinishError> {
         let command = if commit { "COMMIT" } else { "ROLLBACK" };
         timeout(
             Duration::from_secs(10),
-            self.0.client.batch_execute(command),
+            self.session.client.batch_execute(command),
         )
         .await
         .map_err(|_| FinishError::Unconfirmed(format!("{command} timed out.")))?

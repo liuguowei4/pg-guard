@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Clock3, Undo2 } from "lucide-react";
 import { api } from "../../api/client";
-import { defaultThresholds, type PendingTransaction, type Profile, type TransactionOutcome } from "../../api/types";
+import { defaultThresholds, type ImpactRow, type PendingTransaction, type Profile, type TransactionOutcome } from "../../api/types";
+import { RiskNotice, useTransactionRisk } from "./TransactionRisk";
+import { hasUnderestimate } from "./ImpactComparison";
 import { ReviewDialog } from "./ReviewSql";
 
 export type HeldBatch = PendingTransaction & { sql: string; draft?: boolean };
 
-export function TransactionReview({profile, batch, onEnd}: {
+export function TransactionReview({profile, batch, impact, onInspect, onEnd}: {
+  impact?: ImpactRow[]; onInspect: (pid: number) => void;
   profile: Profile; batch: HeldBatch; onEnd: (result: TransactionOutcome | null, error?: string) => void;
 }) {
   const { id } = profile;
@@ -19,6 +22,7 @@ export function TransactionReview({profile, batch, onEnd}: {
     affected.toLocaleString() + (affected === 1 ? " row affected" : " rows affected") +
     (batch.partial ? " · Additional changes not counted" : "");
   const [finishing, setFinishing] = useState("");
+  const risk = useTransactionRisk(id, token, !finishing && seconds > 0);
   const [error, setError] = useState("");
   const deadline = useRef(Date.now() + batch.remainingMs);
   const finishingNow = useRef(false);
@@ -113,10 +117,15 @@ export function TransactionReview({profile, batch, onEnd}: {
       <strong>{batch.draft ? "Draft Diff" : "Batch"} · {count}</strong>
       {overLimit && " · Above the transaction threshold of " + (profile.thresholds ?? defaultThresholds).transaction.toLocaleString() + " rows."}
     </div>}
+    {!finishing && <RiskNotice sample={risk} onInspect={onInspect}/>}
     {error && <div role="alert" className="transaction-error">{error} Check the database before retrying.</div>}
     <pre className="transaction-sql" aria-label="Executed SQL">{sql}</pre>
     {confirm && <ReviewDialog title="Commit this transaction?" profile={profile} close={() => setConfirm(false)}>
       <p>{affected !== undefined && <strong>{count}. </strong>}Committing makes this batch permanent.</p>
+      <RiskNotice sample={risk}/>
+      {impact && hasUnderestimate(impact) && <p className="impact-notices" role="alert">
+        Actual impact significantly exceeds the estimate. Check the affected rows before committing.
+      </p>}
       <pre>{sql}</pre>
       {overLimit && <label className="limit-ack">
         <input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)}/>

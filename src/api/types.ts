@@ -68,6 +68,37 @@ export interface HistoryEntry {
 }
 export interface Warning { code: string; message: string; statement: number }
 export interface Estimate { statement: number; rows: number | null; reason: string | null }
+export interface ImpactRow {
+  statement: number;
+  command: string;
+  estimated: number | null;
+  actual: number | null;
+  partial: boolean;
+  reason: string | null;
+}
+export interface ActivitySession {
+  pid: number;
+  user: string | null;
+  application: string | null;
+  state: string | null;
+  queryMs: number | null;
+  transactionMs: number | null;
+  waitType: string | null;
+  waitEvent: string | null;
+  blockers: number[];
+  sql: string | null;
+}
+export interface ActivitySnapshot {
+  sessions: ActivitySession[];
+  limited: boolean;
+  truncated: boolean;
+}
+export interface TransactionRisk {
+  pid: number;
+  transactionMs: number | null;
+  blockedPids: number[];
+  limited: boolean;
+}
 export interface PendingTransaction {
   token: string;
   remainingMs: number;
@@ -85,6 +116,6 @@ export interface StatementSource {
   sql: string;
 }
 export type ResultItem = StatementResult | (StatementSource & { status: "failed" | "skipped" });
-export type Outcome = { status: "complete"; results: StatementResult[]; transaction?: PendingTransaction | null; notices?: Warning[] }
+export type Outcome = { status: "complete"; results: StatementResult[]; transaction?: PendingTransaction | null; notices?: Warning[]; impact?: ImpactRow[] }
   | { status: "failed"; results: StatementResult[]; error: string; failed: StatementSource | null; skipped: StatementSource[]; managed?: boolean }
   | { status: "warning"; warnings: Warning[]; notices?: Warning[]; estimates: Estimate[]; canTransact: boolean; requiredTransaction?: boolean; token: string };

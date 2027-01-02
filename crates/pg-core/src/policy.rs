@@ -4,6 +4,7 @@ use crate::{
     diff::{self, Edit},
     guard::{self, Warning},
     postgres::Table,
+    thresholds::Projection,
     Environment, Profile,
 };
 use std::time::{Duration, Instant};
@@ -16,8 +17,15 @@ pub struct Draft {
 }
 
 enum Operation {
-    Editor { sql: String, transaction: bool },
-    Grid { draft: Draft, sql: String },
+    Editor {
+        sql: String,
+        transaction: bool,
+        projections: Vec<Projection>,
+    },
+    Grid {
+        draft: Draft,
+        sql: String,
+    },
 }
 
 struct Pending {
@@ -71,23 +79,27 @@ impl Policy {
         token: Option<&str>,
         transaction: bool,
     ) -> Result<Option<(Vec<Warning>, String)>, String> {
-        let warnings = self.check_run(profile, sql, token, transaction)?;
+        let (warnings, _) = self.check_run(profile, sql, token, transaction)?;
         if warnings.is_empty() {
             return Ok(None);
         }
-        Ok(Some((warnings, self.review_run(profile, sql, transaction))))
+        Ok(Some((
+            warnings,
+            self.review_run(profile, sql, transaction, Vec::new()),
+        )))
     }
 
     /// Check saved restrictions and consume any one-use confirmation first.
     /// The desktop augments these static warnings with the database estimates
     /// before issuing a ticket, without holding the policy lock across I/O.
+    /// Confirmation returns the original projections bound to the exact SQL.
     pub fn check_run(
         &mut self,
         profile: &Profile,
         sql: &str,
         token: Option<&str>,
         transaction: bool,
-    ) -> Result<Vec<Warning>, String> {
+    ) -> Result<(Vec<Warning>, Vec<Projection>), String> {
         if sql.trim().is_empty() || sql.len() > 1024 * 1024 || sql.contains('\0') {
             return Err("Enter SQL up to 1 MiB without NUL characters.".into());
         }
@@ -96,7 +108,7 @@ impl Policy {
                 return Err("Read-only mode does not allow a managed write transaction.".into());
             }
             guard::check_read_only(sql)?;
-            return Ok(Vec::new());
+            return Ok((Vec::new(), Vec::new()));
         }
         if let Some(token) = token {
             return match self.consume(profile, token)? {
@@ -104,24 +116,32 @@ impl Policy {
                 Operation::Editor {
                     sql: original,
                     transaction: required,
-                } if original == sql && (!required || transaction) => Ok(Vec::new()),
+                    projections,
+                } if original == sql && (!required || transaction) => Ok((Vec::new(), projections)),
                 _ => Err(EXPIRED.into()),
             };
         }
         let warnings = guard::inspect(sql)?;
         if profile.environment == Environment::Prod || profile.guard {
-            Ok(warnings)
+            Ok((warnings, Vec::new()))
         } else {
-            Ok(Vec::new())
+            Ok((Vec::new(), Vec::new()))
         }
     }
 
-    pub fn review_run(&mut self, profile: &Profile, sql: &str, transaction: bool) -> String {
+    pub fn review_run(
+        &mut self,
+        profile: &Profile,
+        sql: &str,
+        transaction: bool,
+        projections: Vec<Projection>,
+    ) -> String {
         self.issue(
             profile,
             Operation::Editor {
                 sql: sql.to_owned(),
                 transaction,
+                projections,
             },
         )
     }
@@ -158,6 +178,29 @@ impl Policy {
 mod tests {
     use super::*;
     const SQL: &str = "DELETE FROM sessions";
+
+    #[test]
+    fn comparison_uses_the_one_time_approved_plan() {
+        let mut policy = Policy::default();
+        let profile = Profile::default();
+        let plan = || {
+            vec![Projection {
+                statement: 1,
+                estimated: Some(120),
+                reason: None,
+                partial: false,
+            }]
+        };
+        let token = policy.review_run(&profile, SQL, false, plan());
+        assert!(policy
+            .check_run(&profile, "SELECT 1", Some(&token), false)
+            .is_err());
+        assert!(policy.check_run(&profile, SQL, Some(&token), true).is_err());
+        let token = policy.review_run(&profile, SQL, false, plan());
+        let (_, rows) = policy.check_run(&profile, SQL, Some(&token), true).unwrap();
+        assert_eq!(rows[0].estimated, Some(120));
+        assert!(policy.check_run(&profile, SQL, Some(&token), true).is_err());
+    }
 
     #[test]
     fn prod_ignores_guard_opt_out_and_requires_exact_one_use_confirmation() {

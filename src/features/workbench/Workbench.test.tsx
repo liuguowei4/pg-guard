@@ -47,6 +47,7 @@ afterAll(() => {
 beforeEach(async () => {
   setTransactionOpen.mockClear();
   vi.spyOn(api, "run").mockResolvedValue({ status: "complete", results: [] });
+  vi.spyOn(api, "transactionRisk").mockResolvedValue({ pid: 71, blockedPids: [], limited: false, transactionMs: 3400 });
   vi.spyOn(api, "history").mockResolvedValue([
     { id: 1, source: "editor", sql: buffer, timestamp: "", success: true, durationMs: 3 },
   ]);
@@ -181,6 +182,80 @@ const held = {
 const click = async (selector: string) => act(async () => host.querySelector<HTMLElement>(selector)!.click());
 const mode = ".transaction-mode input";
 
+it("inspects waits during a query without losing the editor, starting another query or cancelling it", async () => {
+  let finish!: (response: typeof held) => void;
+  vi.mocked(api.run).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const activity = vi.spyOn(api, "activity").mockResolvedValue({ sessions: [], limited: false, truncated: false });
+  const cancel = vi.spyOn(api, "cancel");
+  expect(activity).not.toHaveBeenCalled();
+  await click(".toolbar .primary");
+  await click(".open-activity");
+  expect(activity).toHaveBeenCalledExactlyOnceWith("test", false);
+  expect(host.querySelector(".activity-dialog")).not.toBeNull();
+  await act(async () => finish(held));
+  expect(host.querySelector(".activity-dialog")).toBeNull();
+  expect(host.querySelector(".transaction-bar")).not.toBeNull();
+  expect(input.value).toBe(buffer);
+  expect(api.run).toHaveBeenCalledTimes(1);
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+it("shows a live lock warning, links to the holding PID, compares the actual count and stops polling on rollback", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(api, "transactionStatus").mockResolvedValue(100_000);
+  const finish = vi.spyOn(api, "finishTransaction").mockResolvedValue("rolledBack");
+  vi.mocked(api.transactionRisk).mockResolvedValue({pid: 71, blockedPids: [81], limited: false, transactionMs: 63_000});
+  vi.mocked(api.run).mockResolvedValueOnce({...held, impact: [
+    {statement: 1, command: "UPDATE", estimated: 3, actual: 23, partial: false, reason: null},
+  ]});
+  const row = {user: "sample", application: "PG Guard", state: "active", queryMs: 4000, transactionMs: 10_000,
+    waitType: null, waitEvent: null, sql: null};
+  vi.spyOn(api, "activity").mockResolvedValue({sessions: [
+    {...row, pid: 81, waitType: "Lock", waitEvent: "transactionid", blockers: [71]},
+    {...row, pid: 71, state: "idle in transaction", blockers: []},
+  ], limited: false, truncated: false});
+  await click(mode);
+  await click(".toolbar .primary");
+  expect(api.transactionRisk).toHaveBeenCalledExactlyOnceWith("test", "open");
+  expect(host.querySelector(".tx-risk")?.textContent).toContain("Blocking 1 session");
+  expect(host.querySelector(".tx-risk")?.textContent).toContain("Long transaction 63s");
+  expect(host.querySelector(".impact-summary")?.textContent).toContain("Difference +20");
+  await click(".tx-risk button");
+  expect(host.querySelector(".activity-detail")?.textContent).toContain("PID 71");
+  expect(host.querySelector(".activity-detail")?.textContent).toContain("81");
+  await click('[aria-label="Close activity"]');
+  await click(".transaction-bar .commit");
+  expect(host.querySelector("dialog .tx-risk")?.textContent).toContain("Blocking 1 session");
+  expect(host.querySelector("dialog")?.textContent).toContain("significantly exceeds");
+  vi.mocked(api.transactionRisk).mockResolvedValue({pid: 71, blockedPids: [], limited: true, transactionMs: null});
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(host.querySelector("dialog .tx-risk")?.textContent).toContain("Lock status unknown");
+  expect(host.querySelector("dialog .tx-risk")?.textContent).not.toContain("No direct");
+  await click("dialog footer button");
+  await click(".transaction-bar .primary");
+  expect(finish).toHaveBeenCalledExactlyOnceWith("test", "open", false);
+  await act(async () => vi.advanceTimersByTimeAsync(15_000));
+  expect(api.transactionRisk).toHaveBeenCalledTimes(2);
+  expect(api.run).toHaveBeenCalledTimes(1);
+});
+
+it("keeps rollback available when observation fails and does not apply late observations to the next batch", async () => {
+  vi.useFakeTimers();
+  let resolveRisk!: (sample: Awaited<ReturnType<typeof api.transactionRisk>>) => void;
+  vi.mocked(api.transactionRisk).mockReturnValueOnce(new Promise(resolve => { resolveRisk = resolve; }))
+    .mockRejectedValueOnce(new Error("monitor offline"));
+  vi.mocked(api.run).mockResolvedValueOnce(held).mockResolvedValueOnce({...held, transaction: {...held.transaction, token: "other"}});
+  const finish = vi.spyOn(api, "finishTransaction").mockResolvedValue("rolledBack");
+  await click(".toolbar .primary");
+  await click(".transaction-bar .primary");
+  await click(".toolbar .primary");
+  await act(async () => resolveRisk({pid: 16, blockedPids: [1], limited: false, transactionMs: null}));
+  expect(host.querySelector(".tx-risk")?.textContent).toContain("Lock status unavailable");
+  expect(host.querySelector(".tx-risk")?.textContent).not.toContain("PID 16");
+  await click(".transaction-bar .primary");
+  expect(finish).toHaveBeenLastCalledWith("test", "other", false);
+});
+
 async function openProd(table = false) {
   vi.spyOn(api, "unlockWrites").mockImplementation(async (_, minutes) => ({
     token: "temporary", remainingMs: (minutes || 5) * 60000, once: minutes === 0,
@@ -307,6 +382,8 @@ it("invalidates a stale Draft Diff preview, then holds the next draft until expl
   await click(".pg-grid-actions .pg-grid-primary");
   expect(apply).toHaveBeenCalledExactlyOnceWith("test", "fresh", false, "temporary");
   expect(host.querySelector(".batch-impact")?.textContent).toContain("Draft Diff · 1 row affected");
+  expect(host.querySelector(".impact-summary")?.textContent).toContain("Previewed 1");
+  expect(host.querySelector(".impact-summary")?.textContent).toContain("Actual 1");
   expect(finish).not.toHaveBeenCalled();
   expect(browse).toHaveBeenCalledTimes(1);
   await click(".transaction-bar .commit");

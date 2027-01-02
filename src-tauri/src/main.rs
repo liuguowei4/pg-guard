@@ -21,6 +21,8 @@ fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
         run_query,
         finish_transaction,
         transaction_status,
+        monitoring::database_activity,
+        monitoring::transaction_risk,
         cancel_query,
         list_objects,
         describe_relation,

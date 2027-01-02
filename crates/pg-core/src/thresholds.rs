@@ -5,16 +5,29 @@ use crate::{
     impact::{self, Estimate},
     Environment, Profile, RowThresholds,
 };
-use sqlparser::ast::{Expr, Statement, Value, Visit, Visitor};
-use std::{collections::BTreeSet, ops::ControlFlow};
+use sqlparser::ast::{Expr, ObjectType, Statement, Value, Visit, Visitor};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::ControlFlow,
+};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Default)]
 pub struct Assessment {
     pub warnings: Vec<Warning>,
     pub notices: Vec<Warning>,
+    /// Only statements visible in the preflight warning dialog.
     pub estimates: Vec<Estimate>,
+    /// All writes, including estimates below the notice threshold.
+    pub projections: Vec<Projection>,
     pub require_transaction: bool,
+}
+
+pub struct Projection {
+    pub statement: usize,
+    pub estimated: Option<u64>,
+    pub partial: bool,
+    pub reason: Option<String>,
 }
 
 #[derive(Default)]
@@ -67,21 +80,60 @@ fn writes(statement: &Statement) -> Writes {
     result
 }
 
+fn unreported(stmt: &Statement, writes: &Writes) -> bool {
+    let reported = matches!(
+        impact::outer_statement(stmt),
+        Statement::Insert(_)
+            | Statement::Update { .. }
+            | Statement::Delete(_)
+            | Statement::Merge { .. }
+    );
+    writes.count > usize::from(reported)
+}
+
 /// A PostgreSQL completion tag counts only the outer write. A modifying CTE
 /// or EXPLAIN ANALYZE may have changed data not represented by that count.
 pub fn has_unreported_writes(sql: &str) -> bool {
     parse_for_audit(sql).is_none_or(|statements| {
-        statements.iter().any(|stmt| {
-            let reported = matches!(
-                impact::outer_statement(stmt),
-                Statement::Insert(_)
-                    | Statement::Update { .. }
-                    | Statement::Delete(_)
-                    | Statement::Merge { .. }
-            );
-            writes(stmt).count > usize::from(reported)
-        })
+        statements
+            .iter()
+            .any(|stmt| unreported(stmt, &writes(stmt)))
     })
+}
+
+// A plain EXPLAIN can have a warning and a plan, but runs no write. Conversely,
+// an INSERT has a real completion count even when no plan was requested.
+fn write_targets(statements: &[Statement]) -> (BTreeSet<usize>, BTreeMap<usize, Projection>) {
+    let mut targets = BTreeSet::new();
+    let mut projections = BTreeMap::new();
+    for (i, stmt) in statements.iter().enumerate() {
+        let writes = writes(stmt);
+        let statement = i + 1;
+        if writes.check_impact {
+            targets.insert(statement);
+        }
+        if writes.count > 0
+            || matches!(
+                stmt,
+                Statement::Truncate { .. }
+                    | Statement::Drop {
+                        object_type: ObjectType::Table,
+                        ..
+                    }
+            )
+        {
+            projections.insert(
+                statement,
+                Projection {
+                    statement,
+                    estimated: None,
+                    partial: unreported(stmt, &writes),
+                    reason: None,
+                },
+            );
+        }
+    }
+    (targets, projections)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -204,11 +256,7 @@ pub async fn assess(
         return Assessment::default();
     }
     let statements = parse_for_audit(sql).unwrap_or_default();
-    let targets = statements
-        .iter()
-        .enumerate()
-        .filter_map(|(i, stmt)| writes(stmt).check_impact.then_some(i + 1))
-        .collect();
+    let (targets, mut projections) = write_targets(&statements);
     let estimates = impact::estimate_for(
         profile,
         password,
@@ -219,7 +267,17 @@ pub async fn assess(
         cancel,
     )
     .await;
-    classify(profile, warnings, estimates, &targets)
+    // Share the original EXPLAIN results with the post-execution comparison.
+    // Never rerun probes at confirmation or after the data has changed.
+    for estimate in &estimates {
+        if let Some(row) = projections.get_mut(&estimate.statement) {
+            row.estimated = estimate.rows;
+            row.reason.clone_from(&estimate.reason);
+        }
+    }
+    let mut assessment = classify(profile, warnings, estimates, &targets);
+    assessment.projections = projections.into_values().collect();
+    assessment
 }
 
 #[cfg(test)]
@@ -313,6 +371,24 @@ mod tests {
             [2, 4, 5, 6]
         );
         assert!(review.estimates.iter().all(|e| e.rows.is_none()));
+    }
+
+    #[test]
+    fn write_targets_distinguish_plans_nested_writes_and_ddl() {
+        let sql = "SELECT 1; UPDATE t SET x=0 WHERE id=1;
+            EXPLAIN UPDATE t SET x=0;
+            WITH old AS (DELETE FROM t RETURNING *) SELECT * FROM old;
+            EXPLAIN ANALYZE UPDATE t SET x=0;
+            INSERT INTO t(x) VALUES (4);
+            TRUNCATE t; DROP TABLE t";
+        let (targets, projected) = write_targets(&parse_for_audit(sql).unwrap());
+        assert_eq!(targets, BTreeSet::from([2, 4, 5]));
+        assert_eq!(
+            projected.keys().copied().collect::<Vec<_>>(),
+            [2, 4, 5, 6, 7, 8]
+        );
+        assert!(projected[&4].partial && projected[&5].partial);
+        assert!(!projected[&2].partial && !projected[&6].partial);
     }
 
     #[test]
