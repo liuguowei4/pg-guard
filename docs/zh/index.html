@@ -88,19 +88,43 @@
       <div class="wrap tour-layout">
         <div class="tour-copy">
           <h2 id="tour-title">实际操作演示</h2>
-          <p class="demo-note"><span>生产护栏</span>使用本地测试库模拟 Prod。</p>
+          <p class="demo-note"><span>v0.5.0 新增</span>全部实录均使用本地测试库。</p>
           <div class="tabs" role="tablist" aria-label="选择演示">
-            <button type="button" role="tab" id="tab-guard" aria-controls="panel-guard" aria-selected="true" tabindex="0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#shield"/></svg>SQL 护栏</button>
+            <button type="button" role="tab" class="new" id="tab-sessions" aria-controls="panel-sessions" aria-selected="true" tabindex="0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>会话监控</button>
+            <button type="button" role="tab" class="new" id="tab-locks" aria-controls="panel-locks" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="5" r="3"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M6 8v8M18 8a5 5 0 0 1-5 5H6"/></svg>阻塞链</button>
+            <button type="button" role="tab" class="new" id="tab-risk" aria-controls="panel-risk" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m10.3 4-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3l-8-14a2 2 0 0 0-3.4 0ZM12 9v5m0 3v.1"/></svg>事务风险</button>
+            <button type="button" role="tab" class="new" id="tab-comparison" aria-controls="panel-comparison" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v16h18M8 16v-5h4v5M16 16V5h4v11"/></svg>行数对比</button>
+            <button type="button" role="tab" id="tab-guard" aria-controls="panel-guard" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#shield"/></svg>SQL 护栏</button>
             <button type="button" role="tab" id="tab-impact" aria-controls="panel-impact" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#impact"/></svg>行数预估</button>
             <button type="button" role="tab" id="tab-rollback" aria-controls="panel-rollback" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#rollback"/></svg>事务回滚</button>
             <button type="button" role="tab" id="tab-draft" aria-controls="panel-draft" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#diff"/></svg>Draft Diff</button>
             <button type="button" role="tab" id="tab-schema" aria-controls="panel-schema" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#schema"/></svg>表结构</button>
             <button type="button" role="tab" id="tab-completion" aria-controls="panel-completion" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="../icons.svg#completion"/></svg>字段补全</button>
-            <button type="button" role="tab" class="new" id="tab-unlock" aria-controls="panel-unlock" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0M12 14v3"/></svg>临时授权</button>
-            <button type="button" role="tab" class="new" id="tab-thresholds" aria-controls="panel-thresholds" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>行数阈值</button>
-            <button type="button" role="tab" class="new" id="tab-review" aria-controls="panel-review" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="18" rx="2"/><path d="M9 2v4m6-4v4m-7 7 3 3 5-6"/></svg>事务复核</button>
+            <button type="button" role="tab" id="tab-unlock" aria-controls="panel-unlock" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0M12 14v3"/></svg>临时授权</button>
+            <button type="button" role="tab" id="tab-thresholds" aria-controls="panel-thresholds" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>行数阈值</button>
+            <button type="button" role="tab" id="tab-review" aria-controls="panel-review" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="18" rx="2"/><path d="M9 2v4m6-4v4m-7 7 3 3 5-6"/></svg>事务复核</button>
           </div>
-          <div id="panel-guard" role="tabpanel" aria-labelledby="tab-guard" tabindex="0">
+          <div id="panel-sessions" role="tabpanel" aria-labelledby="tab-sessions" tabindex="0">
+            <h3>找出运行较慢的查询</h3>
+            <p>在 <strong>Activity</strong> 中选择 <strong>Slow ≥ 3s</strong>，从 5 个会话中筛出 3 条慢查询。搜索 <code>Sales</code> 定位销售报表，再开启 <strong>Auto-refresh</strong>，每 5 秒刷新一次。</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#sessions">了解会话监控</a>
+          </div>
+          <div id="panel-locks" role="tabpanel" aria-labelledby="tab-locks" tabindex="0" hidden>
+            <h3>哪个会话阻塞了结账？</h3>
+            <p>在 <strong>Lock waits</strong> 中选中 <strong>Checkout</strong>，沿箭头从等待方追踪到阻塞方。Checkout 正在等 Stock sync 释放锁，而 Stock sync 又在等 Warehouse。点击链上的进程号可查看对应会话。</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#locks">查看阻塞链追踪方法</a>
+          </div>
+          <div id="panel-risk" role="tabpanel" aria-labelledby="tab-risk" tabindex="0" hidden>
+            <h3>提交前发现锁等待</h3>
+            <p>库存从 <code>86</code> 减到 <code>85</code>，未提交的更新阻塞了 Inventory sync。事务持续 61 秒时，提交弹窗同时提示长事务和会话阻塞。返回并点击 <strong>Roll back</strong>，锁等待数降为 0。</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#risk">了解事务风险提醒</a>
+          </div>
+          <div id="panel-comparison" role="tabpanel" aria-labelledby="tab-comparison" tabindex="0" hidden>
+            <h3>为什么比预估多了 119 行？</h3>
+            <p>在 <strong>Results</strong> 展开明细，可以看到整个批次预估影响 <strong>122 行</strong>，实际影响 <strong>241 行</strong>。第 2 条语句归档了 120 条订单，让第 3 条语句匹配到全部 120 条，远超预估的 1 条。</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#comparison">了解预估与实际行数对比</a>
+          </div>
+          <div id="panel-guard" role="tabpanel" aria-labelledby="tab-guard" tabindex="0" hidden>
             <h3>发现漏写的 WHERE</h3>
             <p>第一条查询的 <code>WHERE</code> 只对它自身生效。护栏会标出第 2 条语句，因为 <code>EXPLAIN</code> 中的 <code>UPDATE</code> 没有限定范围。选择 <strong>Cancel</strong>，两条语句都不会执行。</p>
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#sql-护栏">查看示例步骤</a>
@@ -146,13 +170,18 @@
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.zh-CN.md#prod-review">了解事务复核流程</a>
           </div>
           <noscript>
+            <p>v0.5.0 新增 &nbsp; <a href="../images/session-monitor.gif">会话监控</a> · <a href="../images/lock-chain.gif">阻塞链</a> · <a href="../images/transaction-risk.gif">事务风险</a> · <a href="../images/impact-comparison.gif">行数对比</a></p>
             <p>v0.4.0 新增 &nbsp; <a href="../images/prod-unlock.gif">Prod 临时写入授权</a> · <a href="../images/row-thresholds.gif">影响行数阈值</a> · <a href="../images/prod-review.gif">强制事务复核</a></p>
             <p>查看演示 &nbsp; <a href="../images/sql-guard.gif">SQL 护栏</a> · <a href="../images/impact-estimate.gif">影响行数预估</a> · <a href="../images/transaction-rollback.gif">事务回滚</a> · <a href="../images/draft-diff.gif">Draft Diff</a> · <a href="../images/schema-explorer.gif">表结构</a> · <a href="../images/column-completion.gif">字段补全</a></p>
           </noscript>
         </div>
         <div class="media-slot">
           <figure class="screen">
-            <img id="demo-guard" src="../images/sql-review.jpg" data-gif="../images/sql-guard.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL 护栏标记第 2 条语句，EXPLAIN 里的 UPDATE 没有 WHERE 条件。">
+            <img id="demo-sessions" src="../images/session-monitor.jpg" data-gif="../images/session-monitor.gif" data-duration="14" loading="lazy" width="1040" height="688" alt="Activity 从 5 个会话中筛出 3 条慢查询，选中了 Sales report。">
+            <img id="demo-locks" src="../images/lock-chain.jpg" data-gif="../images/lock-chain.gif" data-duration="14" loading="lazy" width="1040" height="688" alt="锁等待链从 Checkout 经 Stock sync 指向 Warehouse。" hidden>
+            <img id="demo-risk" src="../images/transaction-risk.jpg" data-gif="../images/transaction-risk.gif" data-duration="18" loading="lazy" width="1040" height="688" alt="提交弹窗提示该事务已持续 61 秒，正在阻塞 1 个会话。" hidden>
+            <img id="demo-comparison" src="../images/impact-comparison.jpg" data-gif="../images/impact-comparison.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="三条 UPDATE 的行数对比。第 3 条预估影响 1 行，实际更新 120 行，偏差为 +119。" hidden>
+            <img id="demo-guard" src="../images/sql-review.jpg" data-gif="../images/sql-guard.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL 护栏标记第 2 条语句，EXPLAIN 里的 UPDATE 没有 WHERE 条件。" hidden>
             <img id="demo-impact" src="../images/impact-estimate.jpg" data-gif="../images/impact-estimate.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL 护栏显示无 WHERE 条件的 UPDATE 在 public.products 中预计影响的行数。" hidden>
             <img id="demo-rollback" src="../images/transaction-rollback.jpg" data-gif="../images/transaction-rollback.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="事务中 1 号商品的库存降至 85，回滚后再次查看，库存仍为 86。" hidden>
             <img id="demo-draft" src="../images/draft-diff.jpg" data-gif="../images/draft-diff.gif" data-duration="15" loading="lazy" width="1040" height="688" alt="Draft Diff 对比 39.90 和 34.90，预览 1 号商品的 UPDATE。" hidden>

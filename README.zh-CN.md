@@ -148,16 +148,59 @@ CREATE INDEX orders_product_idx ON public.orders (product_id);
 
 ## 会话监控与写入影响对比
 
-提交前，你可以查看哪些会话正在等当前事务释放锁，并核对每条语句实际影响的行数。
+提交前，你可以查看哪些会话正在等当前事务释放锁，并核对每条语句实际影响的行数。以下四段 v0.5.0 实录使用本地 PostgreSQL 示例库，等待过程已加速。
 
-- 点击连接栏的 **Activity**，可在查询运行期间查看当前数据库的会话。支持按 PID、用户、应用或等待事件筛选。**Slow** 标出已运行至少 3 秒的活跃查询，也可以单独筛选持续至少 60 秒的事务。
-- 选中 PID，按**等待方 → 阻塞方**查看锁阻塞链。阻塞别人的会话也可能在等待另一把锁。点击链中的 PID 就能继续查看该会话。面板只读，不提供取消或终止其他会话的操作。
-- 在 SQL 编辑器或 Draft Diff 的事务复核期间，点击 **View blocked sessions** 可查看直接等待当前事务的会话。复核界面可见时，客户端约每 5 秒用独立连接检查一次。打开 Activity 不会暂停回滚倒计时。权限或采样范围受限时，无法确认的数量会标为未知。
-- 开启护栏后，写入执行成功即可在 Results 展开 **Estimated / Actual / Difference**，按原始语句编号对比执行前的预估和数据库报告的影响行数。结果网格截断不影响统计。Draft Diff 则对比预览时的去重行数与实际更新行数。事务未提交或已回滚时，执行行数不代表最终保存的改动。
+[会话监控](#sessions) · [锁等待与阻塞链](#locks) · [事务风险提醒](#risk) · [影响行数对比](#comparison)
 
-如果比预估多出至少 100 行，或多出至少 10 行且增幅达到 50%，界面会突出提示。单条写入和数据完整的批次合计均适用，原有连接阈值不变。缺少预估和只能统计部分行数时会分别标注。同一行被两条语句更新会计两次。
+<a id="sessions"></a>
 
-打开 Activity 时只读取一次快照。**Auto-refresh · 5s** 和 **Show SQL snippets** 均需手动开启。SQL 片段可能包含敏感值，每个会话最多显示 1,024 个字符。监控数据不写入 History，关闭面板即停止面板刷新。快照最多覆盖当前数据库的 500 个其他会话，权限、采样上限和会话变化都可能导致阻塞关系不完整。
+### 数据库会话监控
+
+查询运行期间也能从连接栏打开 **Activity**。实录中，点击 **Slow ≥ 3s**，从 5 个会话中筛出 3 条运行至少 3 秒的活跃查询。输入 `Sales` 定位 **Sales report**，再打开 **Auto-refresh · 5s** 观察查询时长变化。还可以按 PID、用户或等待事件搜索，或单独筛选持续至少 60 秒的事务。
+
+![从五个会话中筛选慢查询，搜索 Sales 定位报表会话，观察查询时长自动刷新](docs/images/session-monitor.gif)
+
+[查看静态截图](docs/images/session-monitor.jpg) · [在官网观看](https://liuguowei4.github.io/pg-guard/zh/?demo=sessions#demos)
+
+Activity 打开时只读取一次快照，最多显示当前数据库的 500 个其他会话。**Show SQL snippets** 默认关闭，开启后每个会话最多显示 1,024 个字符，片段可能包含敏感值。监控数据不写入 History，关闭面板即停止面板刷新。
+
+<a id="locks"></a>
+
+### 锁等待与阻塞链
+
+点击 **Lock waits**，选中 **Checkout**，按 **等待方 → 阻塞方** 的方向逐个点击 **Lock chain** 中的 PID。实录中的 **Stock sync** 正在等 **Warehouse** 释放锁，同时又持有 **Checkout** 需要的锁。沿着这条链可以看到，**Warehouse** 的事务虽然空闲，锁却还没释放。
+
+![从 Checkout 经 Stock sync 追踪到 Warehouse，定位持锁的空闲事务](docs/images/lock-chain.gif)
+
+[查看阻塞链截图](docs/images/lock-chain.jpg) · [在官网观看](https://liuguowei4.github.io/pg-guard/zh/?demo=locks#demos)
+
+点击 **Blockers** 可筛出正在阻塞其他会话的进程。权限、采样上限和会话变化都可能导致阻塞关系显示不完整。面板只读，不提供取消或终止其他会话的操作。
+
+<a id="risk"></a>
+
+### 事务风险提醒
+
+库存更新只影响了 1 行，**Inventory sync** 却已在等待这把锁。点击 **View blocked sessions** 查看等待会话，再点 **Back to review** 返回复核。事务持续满一分钟后，提交弹窗同时显示锁等待和长事务提醒。实录中选择 **Back to results → Roll back**，再次打开 Activity，锁等待已归零。
+
+![查看等待库存更新的会话，在提交弹窗核对阻塞和长事务提醒，回滚后确认锁等待归零](docs/images/transaction-risk.gif)
+
+[查看风险提醒截图](docs/images/transaction-risk.jpg) · [在官网观看](https://liuguowei4.github.io/pg-guard/zh/?demo=risk#demos)
+
+在 SQL 编辑器或 Draft Diff 复核事务时，只要复核界面可见，客户端就会通过独立连接约每 5 秒检查一次直接等待当前事务的会话。打开 Activity 不会暂停回滚倒计时。可见范围受限时，无法确认的数量会标为未知。
+
+<a id="comparison"></a>
+
+### 预估与实际影响行数对比
+
+开启 SQL 护栏后，写入成功即可在 Results 展开 **Estimated / Actual / Difference**。实录中，第二条更新把 120 条订单改为 `archived`，第三条更新随即匹配到了这批订单。执行前 PostgreSQL 预估第三条只影响 **1 行**，执行时实际影响 **120 行**。界面标出 **+119** 的偏差，用户复核后选择回滚。
+
+![展开三条 UPDATE 的明细，批次预估 122 行、实际影响 241 行，第三条多影响 119 行](docs/images/impact-comparison.gif)
+
+[查看逐条对比截图](docs/images/impact-comparison.jpg) · [在官网观看](https://liuguowei4.github.io/pg-guard/zh/?demo=comparison#demos)
+
+明细保留原始语句编号，同一行被两条语句更新会计两次。行数来自数据库，结果网格截断不影响统计。统计值包括执行后又回滚的改动。Draft Diff 对比预览时的去重行数与实际更新行数。
+
+如果比预估多出至少 100 行，或多出至少 10 行且增幅达到 50%，界面会突出提示。单条写入和数据完整的批次合计均适用，原有连接阈值不变。缺少预估和只能统计部分行数时会分别标注。
 
 ## 生产护栏
 
@@ -343,7 +386,7 @@ npm run tauri dev
 
 [演示与下载检查](https://github.com/liuguowei4/pg-guard/actions/workflows/links.yml)会在每次推送、发布正式版或预发布版时运行。推送时检查最近公开发布的版本，包含预发布版。发布时检查本次发布的标签。修改发布说明或替换附件后，可以在 `main` 分支点击 **Run workflow** 重新检查。
 
-两份 README、中英文官网和新版发布说明都必须包含完整的 9 段 GIF，每段在每页只出现一次。v0.3.0 和 v0.4.0 发布说明也可以保留原有的完整 6 段演示。工作流会逐帧解码 GIF，并用 Chrome 打开官网两种语言共 18 个演示标签页。
+两份 README、中英文官网和新版本的发布说明都应包含完整的 13 段 GIF，每段在每页只出现一次。v0.5.0 发布说明仍可使用原有的 9 段，v0.3.0 和 v0.4.0 可保留完整的 6 段或 9 段。工作流会逐帧解码 GIF，并用 Chrome 打开官网两种语言共 26 个演示标签页。
 
 发版时请同步更新这五个页面的 Windows x64 ZIP 和 SHA256 链接。工作流会下载两个文件、核对校验值并逐项读取压缩包，不会运行客户端。
 

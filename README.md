@@ -148,16 +148,59 @@ Click the structure icon to the right of a table or view to open the full inspec
 
 ## Session activity and write impact
 
-Before committing, check which sessions are waiting on your transaction and how many rows each statement actually changed.
+Before committing, check which sessions are waiting on your transaction and how many rows each statement affected. These four v0.5.0 recordings use a local PostgreSQL sample database. Waiting periods are shortened.
 
-- Open **Activity** in the connection bar, even while a query runs. Filter the current database by PID, user, application or wait event. **Slow** marks active queries running for at least 3 seconds. Transactions open for at least 60 seconds have a separate filter.
-- Select a PID to follow a lock chain from **waiter → blocker**. A blocker can itself be waiting. Choose a related PID to inspect the next session. The panel is read-only. It cannot cancel or terminate other sessions.
-- During SQL editor or Draft Diff review, **View blocked sessions** shows which sessions are waiting directly on the pending transaction. A separate connection checks approximately every five seconds while the review is visible. Opening Activity does not pause automatic rollback. If visibility is limited, a missing count does not mean zero.
-- Expand the **Estimated / Actual / Difference** summary in Results for a successful guarded write. Each write keeps its original statement number. PG Guard compares the preflight estimate with the database's row count, even if the result grid was truncated. Draft Diff compares distinct previewed rows with rows updated. A count shown before commit or after rollback describes the execution, not a permanent change.
+[Sessions](#sessions) · [Lock chains](#locks) · [Transaction alerts](#risk) · [Row counts](#comparison)
 
-PG Guard highlights at least 100 extra rows, or at least 10 extra rows with an increase of 50% or more. These cues apply to individual writes and comparable batch totals. They leave connection thresholds intact. Missing estimates and incomplete counts are labeled separately. Two writes to the same row count twice.
+<a id="sessions"></a>
 
-Activity starts with a single snapshot. **Auto-refresh · 5s** and **Show SQL snippets** are opt-in. SQL snippets can include sensitive values and are limited to 1,024 characters per session. Activity data stays out of History. Closing the panel stops its refreshes. Each snapshot covers up to 500 other sessions in the current database. Permissions, sampling limits and changes between observations can hide dependencies.
+### Monitor database sessions
+
+Open **Activity** in the connection bar, even while a query runs. In the demo, **Slow ≥ 3s** narrows five sessions to three active queries. Search for `Sales` to isolate **Sales report**, then turn on **Auto-refresh · 5s** to watch the query duration change. You can also filter by PID, user or wait event, or select transactions open for at least 60 seconds.
+
+![Filter five sessions to three slow queries, search for Sales and watch the query duration refresh](docs/images/session-monitor.gif)
+
+[View a still image](docs/images/session-monitor.jpg) · [Watch on the website](https://liuguowei4.github.io/pg-guard/?demo=sessions#demos)
+
+Activity starts with one read-only snapshot of up to 500 other sessions in the current database. **Show SQL snippets** is off by default. Snippets may contain sensitive values and are limited to 1,024 characters per session. Monitoring data stays out of History. Closing the panel stops its refreshes.
+
+<a id="locks"></a>
+
+### Trace a lock wait to its source
+
+Select **Lock waits** and choose **Checkout**. Follow the PIDs in **Lock chain** from waiter to blocker. **Stock sync** is waiting on **Warehouse** while holding a lock that **Checkout** needs. **Warehouse** is idle in a transaction and still holds its lock.
+
+![Follow Checkout → Stock sync → Warehouse and inspect the idle transaction at the end of the chain](docs/images/lock-chain.gif)
+
+[View the chain](docs/images/lock-chain.jpg) · [Watch on the website](https://liuguowei4.github.io/pg-guard/?demo=locks#demos)
+
+Use **Blockers** to see which sessions other queries are waiting on. Permissions, sampling limits and changes between snapshots can hide dependencies. The panel cannot cancel or terminate another session.
+
+<a id="risk"></a>
+
+### Review transaction risk before committing
+
+A stock update affects just one row, yet **Inventory sync** is waiting for it. Choose **View blocked sessions** to inspect the wait, then **Back to review**. After a minute, the commit dialog shows both the lock wait and the long transaction. The demo chooses **Back to results → Roll back**. Reopening Activity shows zero lock waits.
+
+![Inspect the session waiting for the stock update, review both warnings and roll back to release the lock](docs/images/transaction-risk.gif)
+
+[View the warning](docs/images/transaction-risk.jpg) · [Watch on the website](https://liuguowei4.github.io/pg-guard/?demo=risk#demos)
+
+During SQL editor or Draft Diff review, a separate connection checks for direct waiters about every five seconds while the review is visible. Opening Activity keeps the rollback timer running. Limited visibility can leave the count unknown.
+
+<a id="comparison"></a>
+
+### Compare estimated and actual rows
+
+With SQL guard on, expand **Estimated / Actual / Difference** in Results after a successful write. In this batch the second update moves 120 orders into `archived`. The third update now matches those orders. PostgreSQL estimated **1** row before the batch ran and reports **120** at execution. The **+119** warning is visible before rollback.
+
+![Expand three updates to see 122 estimated and 241 actual row operations, with a difference of +119 on statement 3](docs/images/impact-comparison.gif)
+
+[View the breakdown](docs/images/impact-comparison.jpg) · [Watch on the website](https://liuguowei4.github.io/pg-guard/?demo=comparison#demos)
+
+Each write retains its statement number. Two updates to the same row count twice. The count comes from PostgreSQL even when the result grid is truncated. It describes execution and may include changes that are later rolled back. Draft Diff compares distinct previewed rows with rows updated.
+
+PG Guard highlights at least 100 extra rows, or at least 10 extra rows with an increase of 50% or more. These cues apply to individual writes and comparable batch totals. They leave connection thresholds intact. Missing estimates and incomplete counts are labeled separately.
 
 ## Production behavior
 
@@ -343,7 +386,7 @@ Use `npm run tauri build -- --no-bundle` to build a standalone executable or `np
 
 [Check demos and downloads](https://github.com/liuguowei4/pg-guard/actions/workflows/links.yml) runs on every push and when a release or pre-release is published. A push checks the most recently published version, including pre-releases. A publication checks the event's tag. Use **Run workflow** on `main` to recheck after editing release notes or replacing an asset.
 
-Each README, each language version of the live site and new release notes must include all nine GIFs exactly once. The v0.3.0 and v0.4.0 release notes may also keep their original six demos. The workflow decodes every frame and opens all 18 website demo tabs in Chrome.
+Each README, both versions of the website and new release notes must include all 13 GIFs exactly once. The v0.5.0 notes may keep the original nine. The v0.3.0 and v0.4.0 notes may keep a complete set of six or nine. The workflow decodes every frame and opens all 26 website demo tabs in Chrome.
 
 Keep the Windows x64 ZIP and SHA256 links on all five pages in sync with the published version. The workflow downloads both files, verifies the checksum and reads every ZIP entry without running the app.
 

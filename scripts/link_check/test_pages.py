@@ -14,6 +14,12 @@ def download_links(tag):
 
 
 TAG = "v3.0.0-beta.2"
+RELEASE_COUNTS = {
+    "v0.3.0": {6, 9, 13},
+    "v0.4.0": {6, 9, 13},
+    "v0.5.0": {9, 13},
+    TAG: {13},
+}
 BASE = GITHUB + "raw/abc123/"
 LINKS = download_links(TAG)
 IMAGES = "".join(f'<img src="docs/images/{name}">' for name in DEMOS.values())
@@ -79,29 +85,32 @@ class PageTests(unittest.TestCase):
             verify_site("zh/", TAG, True)
         self.assertEqual(fetch.call_count, 6)
 
-    def test_readme_resolves_all_nine_gifs(self):
+    def test_readme_resolves_all_thirteen_gifs(self):
         urls = check_page(LINKS + IMAGES, BASE, TAG)
-        self.assertEqual(len(urls), 9)
+        self.assertEqual(len(urls), 13)
         self.assertEqual(urls, [BASE + "docs/images/" + name for name in DEMOS.values()])
 
     @patch("check.fetch")
     @patch("check.inspect_gif")
-    def test_only_earlier_release_notes_can_pin_the_original_six_recordings(self, inspect, fetch):
+    def test_only_earlier_release_notes_can_pin_complete_prior_sets(self, inspect, fetch):
         raw = "https://raw.githubusercontent.com/liuguowei4/pg-guard/"
         original = [raw + "abc123/docs/images/" + name + ".gif" for name in
                     ("sql-guard", "draft-diff", "schema-explorer", "column-completion",
                      "impact-estimate", "transaction-rollback")]
         added = [raw + "def456/docs/images/" + name + ".gif" for name in
                  ("prod-unlock", "row-thresholds", "prod-review")]
-        for tag in ("v0.3.0", "v0.4.0", TAG):
-            for count in range(4):
-                urls = original + added[:count]
+        current = [raw + "ghi789/docs/images/" + name + ".gif" for name in
+                   ("session-monitor", "lock-chain", "transaction-risk", "impact-comparison")]
+        recordings = original + added + current
+        for tag, allowed in RELEASE_COUNTS.items():
+            for count in range(len(original), len(recordings) + 1):
+                urls = recordings[:count]
                 notes = download_links(tag) + "".join(f'<img src="{url}">' for url in urls)
                 fetch.return_value = notes.encode()
                 inspect.reset_mock()
                 fetch.reset_mock()
                 with self.subTest(tag=tag, count=count):
-                    if count == 3 or (count == 0 and tag != TAG):
+                    if count in allowed:
                         self.assertIn(f"{len(urls)} animated GIFs", verify_release_notes(tag))
                         self.assertEqual([call.args[0] for call in inspect.call_args_list], urls)
                     else:
@@ -109,7 +118,7 @@ class PageTests(unittest.TestCase):
                             verify_release_notes(tag)
                         inspect.assert_not_called()
                     fetch.assert_called_once_with(GITHUB + "releases/tag/" + tag)
-                    if count < 3:
+                    if count < len(recordings):
                         with self.assertRaises(ValueError):
                             check_page(notes, BASE, tag)
 
@@ -118,16 +127,15 @@ class PageTests(unittest.TestCase):
     def test_release_rejects_incomplete_demos_and_wrong_downloads(self, inspect, fetch):
         raw = "https://raw.githubusercontent.com/liuguowei4/pg-guard/abc123/docs/images/"
         images = {name: f'<img src="{raw}{name}">' for name in DEMOS.values()}
-        for tag in ("v0.3.0", "v0.4.0", TAG):
+        for tag, counts in RELEASE_COUNTS.items():
             notes = download_links(tag) + "".join(images.values())
-            original = notes
-            for name in ("prod-unlock.gif", "row-thresholds.gif", "prod-review.gif"):
-                original = original.replace(images[name], "")
-            for replacement in ("", images["prod-review.gif"], images["impact-estimate.gif"]):
-                fetch.return_value = original.replace(images["transaction-rollback.gif"], replacement).encode()
-                with self.subTest(tag=tag, replacement=replacement), self.assertRaisesRegex(
-                        ValueError, "transaction-rollback"):
-                    verify_release_notes(tag)
+            for count in counts:
+                subset = download_links(tag) + "".join(list(images.values())[:count])
+                for replacement in ("", images["session-monitor.gif"], images["impact-estimate.gif"]):
+                    fetch.return_value = subset.replace(images["transaction-rollback.gif"], replacement).encode()
+                    with self.subTest(tag=tag, count=count, replacement=replacement), self.assertRaisesRegex(
+                            ValueError, "transaction-rollback"):
+                        verify_release_notes(tag)
             for name, image in images.items():
                 for bad in (notes.replace(image, ""), notes + image):
                     fetch.return_value = bad.encode()
@@ -152,13 +160,15 @@ class PageTests(unittest.TestCase):
         for path in ("", "zh/"):
             markup = (ROOT / "docs" / path / "index.html").read_text("utf-8")
             tag = markup.split("/releases/download/")[1].split("/")[0]
-            self.assertEqual(len(check_page(markup, SITE + path, tag, website=True)), 9)
+            self.assertEqual(len(check_page(markup, SITE + path, tag, website=True)), 13)
             for bad in [markup.replace('id="demo-guard"', 'id="demo-draft"'),
                         markup.replace("schema-explorer.gif", "wrong.gif", 1),
                         markup.replace('id="demo-impact"', 'id="demo-rollback"'),
                         markup.replace("transaction-rollback.gif", "impact-estimate.gif", 1),
                         markup.replace('id="demo-unlock"', 'id="demo-review"'),
                         markup.replace("row-thresholds.gif", "prod-review.gif", 1),
+                        markup.replace('id="demo-sessions"', 'id="demo-locks"'),
+                        markup.replace("transaction-risk.gif", "impact-comparison.gif", 1),
                         markup + '<img id="demo-impact" data-gif="/pg-guard/images/impact-estimate.gif">',
                         markup.replace(".zip.sha256", ".zip", 1)]:
                 with self.assertRaises(ValueError):

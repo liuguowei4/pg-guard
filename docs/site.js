@@ -39,7 +39,8 @@
   // Keep the selected demo and section when switching languages.
   function syncLanguage() {
     const target = new URL(language.href);
-    target.search = active === 0 ? '' : '?demo=' + demos[active];
+    const explicitDemo = new URLSearchParams(location.search).has('demo');
+    target.search = active !== 0 || explicitDemo ? '?demo=' + demos[active] : '';
     target.hash = location.hash;
     language.href = target.href;
   }
@@ -68,8 +69,7 @@
     showMedia();
     if (updateUrl && location.protocol !== 'file:') {
       const url = new URL(location.href);
-      if (active === 0) url.searchParams.delete('demo');
-      else url.searchParams.set('demo', demos[active]);
+      url.searchParams.set('demo', demos[active]);
       url.hash = 'demos';
       history.replaceState(history.state, '', url);
     }
@@ -80,10 +80,15 @@
     tab.addEventListener('click', () => select(index));
     tab.addEventListener('keydown', event => {
       const keys = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 };
-      const columns = tabs.filter(item => item.offsetTop === tabs[0].offsetTop).length;
-      if (columns < tabs.length) {
-        keys.ArrowDown = (index + columns) % tabs.length;
-        keys.ArrowUp = (index + tabs.length - columns) % tabs.length;
+      // The new recordings have two tabs per row and the others have three.
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const rows = [...new Set(tabs.map(item => item.offsetTop))];
+        const step = event.key === 'ArrowDown' ? 1 : -1;
+        const next = rows[(rows.indexOf(tab.offsetTop) + step + rows.length) % rows.length];
+        const center = item => item.offsetLeft + item.offsetWidth / 2;
+        const distance = item => Math.abs(center(item) - center(tab));
+        const row = tabs.filter(item => item.offsetTop === next);
+        keys[event.key] = tabs.indexOf(row.reduce((a, b) => distance(a) <= distance(b) ? a : b));
       }
       if (!(event.key in keys)) return;
       event.preventDefault();

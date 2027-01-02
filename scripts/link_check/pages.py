@@ -11,7 +11,7 @@ from PIL import Image, ImageSequence
 from assets import download_urls
 
 SITE = "https://liuguowei4.github.io/pg-guard/"
-EARLIER_DEMOS = {
+V03_DEMOS = {
     "guard": "sql-guard.gif",
     "impact": "impact-estimate.gif",
     "rollback": "transaction-rollback.gif",
@@ -19,11 +19,25 @@ EARLIER_DEMOS = {
     "schema": "schema-explorer.gif",
     "completion": "column-completion.gif",
 }
-DEMOS = {
-    **EARLIER_DEMOS,
+V04_DEMOS = {
+    **V03_DEMOS,
     "unlock": "prod-unlock.gif",
     "thresholds": "row-thresholds.gif",
     "review": "prod-review.gif",
+}
+DEMOS = {
+    **V04_DEMOS,
+    "sessions": "session-monitor.gif",
+    "locks": "lock-chain.gif",
+    "risk": "transaction-risk.gif",
+    "comparison": "impact-comparison.gif",
+}
+
+# Released notes can predate their own demos. Only accept complete prior sets.
+HISTORICAL_SETS = {
+    "v0.3.0": (V03_DEMOS, V04_DEMOS),
+    "v0.4.0": (V03_DEMOS, V04_DEMOS),
+    "v0.5.0": (V04_DEMOS,),
 }
 
 
@@ -67,9 +81,7 @@ def check_page(markup, base, tag, *, website=False, release=False):
             if img.get("src") and urlsplit(img["src"]).path.endswith(".gif")]
     names = Counter(urlsplit(url).path.rsplit("/", 1)[-1] for url in urls)
     required = Counter(DEMOS.values())
-    # These published notes predate the three Prod recordings. Only the
-    # original complete set is an alternative to the full current set.
-    earlier = release and tag in {"v0.3.0", "v0.4.0"} and names == Counter(EARLIER_DEMOS.values())
+    earlier = release and any(names == Counter(demos.values()) for demos in HISTORICAL_SETS.get(tag, ()))
     if names != required and not earlier:
         missing = sorted((required - names).elements())
         extra = sorted((names - required).elements())

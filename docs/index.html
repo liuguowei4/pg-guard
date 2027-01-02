@@ -88,19 +88,43 @@
       <div class="wrap tour-layout">
         <div class="tour-copy">
           <h2 id="tour-title">See it in action</h2>
-          <p class="demo-note"><span>Prod safeguards</span> Recorded on a local database.</p>
+          <p class="demo-note"><span>New in v0.5.0</span> Recorded on a local database.</p>
           <div class="tabs" role="tablist" aria-label="Choose a demo">
-            <button type="button" role="tab" id="tab-guard" aria-controls="panel-guard" aria-selected="true" tabindex="0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#shield"/></svg>SQL guard</button>
+            <button type="button" role="tab" class="new" id="tab-sessions" aria-controls="panel-sessions" aria-selected="true" tabindex="0"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>Sessions</button>
+            <button type="button" role="tab" class="new" id="tab-locks" aria-controls="panel-locks" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="6" cy="5" r="3"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="5" r="3"/><path d="M6 8v8M18 8a5 5 0 0 1-5 5H6"/></svg>Lock chains</button>
+            <button type="button" role="tab" class="new" id="tab-risk" aria-controls="panel-risk" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m10.3 4-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3l-8-14a2 2 0 0 0-3.4 0ZM12 9v5m0 3v.1"/></svg>Risk alerts</button>
+            <button type="button" role="tab" class="new" id="tab-comparison" aria-controls="panel-comparison" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v16h18M8 16v-5h4v5M16 16V5h4v11"/></svg>Row counts</button>
+            <button type="button" role="tab" id="tab-guard" aria-controls="panel-guard" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#shield"/></svg>SQL guard</button>
             <button type="button" role="tab" id="tab-impact" aria-controls="panel-impact" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#impact"/></svg>Estimate</button>
             <button type="button" role="tab" id="tab-rollback" aria-controls="panel-rollback" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#rollback"/></svg>Rollback</button>
             <button type="button" role="tab" id="tab-draft" aria-controls="panel-draft" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#diff"/></svg>Draft Diff</button>
             <button type="button" role="tab" id="tab-schema" aria-controls="panel-schema" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#schema"/></svg>Schema</button>
             <button type="button" role="tab" id="tab-completion" aria-controls="panel-completion" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="./icons.svg#completion"/></svg>Completion</button>
-            <button type="button" role="tab" class="new" id="tab-unlock" aria-controls="panel-unlock" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0M12 14v3"/></svg>Unlock Prod</button>
-            <button type="button" role="tab" class="new" id="tab-thresholds" aria-controls="panel-thresholds" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>Thresholds</button>
-            <button type="button" role="tab" class="new" id="tab-review" aria-controls="panel-review" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="18" rx="2"/><path d="M9 2v4m6-4v4m-7 7 3 3 5-6"/></svg>Prod review</button>
+            <button type="button" role="tab" id="tab-unlock" aria-controls="panel-unlock" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0M12 14v3"/></svg>Unlock Prod</button>
+            <button type="button" role="tab" id="tab-thresholds" aria-controls="panel-thresholds" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>Thresholds</button>
+            <button type="button" role="tab" id="tab-review" aria-controls="panel-review" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="18" rx="2"/><path d="M9 2v4m6-4v4m-7 7 3 3 5-6"/></svg>Prod review</button>
           </div>
-          <div id="panel-guard" role="tabpanel" aria-labelledby="tab-guard" tabindex="0">
+          <div id="panel-sessions" role="tabpanel" aria-labelledby="tab-sessions" tabindex="0">
+            <h3>Find slow queries</h3>
+            <p>Open <strong>Activity</strong> to view five sessions. <strong>Slow ≥ 3s</strong> narrows the list to three. Search for <code>Sales</code> to isolate the sales report, then turn on <strong>Auto-refresh</strong> for updates every five seconds.</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#sessions">Explore session monitoring</a>
+          </div>
+          <div id="panel-locks" role="tabpanel" aria-labelledby="tab-locks" tabindex="0" hidden>
+            <h3>Who is blocking checkout?</h3>
+            <p>In <strong>Lock waits</strong>, select <strong>Checkout</strong> and follow the arrows from waiter to blocker. Checkout is waiting on Stock sync, which is itself waiting on Warehouse. Select a PID to inspect that session.</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#locks">Trace a blocking chain</a>
+          </div>
+          <div id="panel-risk" role="tabpanel" aria-labelledby="tab-risk" tabindex="0" hidden>
+            <h3>Catch a lock wait before commit</h3>
+            <p>A stock update from <code>86</code> to <code>85</code> blocks Inventory sync. At 61 seconds the commit dialog flags both the long transaction and the waiting session. Go back and choose <strong>Roll back</strong>. Lock waits drop to zero.</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#risk">Review transaction alerts</a>
+          </div>
+          <div id="panel-comparison" role="tabpanel" aria-labelledby="tab-comparison" tabindex="0" hidden>
+            <h3>Why did the batch affect 119 extra rows?</h3>
+            <p>Expand <strong>Results</strong> to compare the estimate of <strong>122 rows</strong> with the actual count of <strong>241</strong>. The second statement archived 120 orders. The third matched all 120, well above its estimate of one row.</p>
+            <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#comparison">Compare estimates with actual rows</a>
+          </div>
+          <div id="panel-guard" role="tabpanel" aria-labelledby="tab-guard" tabindex="0" hidden>
             <h3>Catch a missing WHERE</h3>
             <p>The <code>WHERE</code> clause only filters the first query. PG Guard flags the second statement, an unfiltered <code>UPDATE</code> inside <code>EXPLAIN</code>. Choose <strong>Cancel</strong> to stop both before they run.</p>
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#sql-guard">Try the example</a>
@@ -146,13 +170,18 @@
             <a class="try" href="https://github.com/liuguowei4/pg-guard/blob/main/README.md#prod-review">How transaction review works</a>
           </div>
           <noscript>
+            <p>New in v0.5.0 &nbsp; <a href="./images/session-monitor.gif">Sessions</a> · <a href="./images/lock-chain.gif">Lock chains</a> · <a href="./images/transaction-risk.gif">Risk alerts</a> · <a href="./images/impact-comparison.gif">Row counts</a></p>
             <p>New in v0.4.0 &nbsp; <a href="./images/prod-unlock.gif">Temporary Prod writes</a> · <a href="./images/row-thresholds.gif">Row thresholds</a> · <a href="./images/prod-review.gif">Mandatory transaction review</a></p>
             <p>View recordings &nbsp; <a href="./images/sql-guard.gif">SQL guard</a> · <a href="./images/impact-estimate.gif">Impact estimate</a> · <a href="./images/transaction-rollback.gif">Rollback</a> · <a href="./images/draft-diff.gif">Draft Diff</a> · <a href="./images/schema-explorer.gif">Schema</a> · <a href="./images/column-completion.gif">Autocomplete</a></p>
           </noscript>
         </div>
         <div class="media-slot">
           <figure class="screen">
-            <img id="demo-guard" src="./images/sql-review.jpg" data-gif="./images/sql-guard.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL guard flags statement 2 because the UPDATE inside EXPLAIN has no WHERE clause.">
+            <img id="demo-sessions" src="./images/session-monitor.jpg" data-gif="./images/session-monitor.gif" data-duration="14" loading="lazy" width="1040" height="688" alt="Activity shows three slow queries among five sessions, with Sales report selected.">
+            <img id="demo-locks" src="./images/lock-chain.jpg" data-gif="./images/lock-chain.gif" data-duration="14" loading="lazy" width="1040" height="688" alt="The lock chain runs from Checkout through Stock sync to Warehouse." hidden>
+            <img id="demo-risk" src="./images/transaction-risk.jpg" data-gif="./images/transaction-risk.gif" data-duration="18" loading="lazy" width="1040" height="688" alt="The commit dialog warns that a 61-second transaction is blocking one session." hidden>
+            <img id="demo-comparison" src="./images/impact-comparison.jpg" data-gif="./images/impact-comparison.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="Results compares three UPDATE statements. The third affected 120 rows, 119 more than estimated." hidden>
+            <img id="demo-guard" src="./images/sql-review.jpg" data-gif="./images/sql-guard.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL guard flags statement 2 because the UPDATE inside EXPLAIN has no WHERE clause." hidden>
             <img id="demo-impact" src="./images/impact-estimate.jpg" data-gif="./images/impact-estimate.gif" data-duration="10" loading="lazy" width="1040" height="688" alt="SQL guard estimates how many rows an unfiltered UPDATE would affect in public.products." hidden>
             <img id="demo-rollback" src="./images/transaction-rollback.jpg" data-gif="./images/transaction-rollback.gif" data-duration="16" loading="lazy" width="1040" height="688" alt="The transaction shows 85 units of stock for product 1. After rollback, the stock is still 86." hidden>
             <img id="demo-draft" src="./images/draft-diff.jpg" data-gif="./images/draft-diff.gif" data-duration="15" loading="lazy" width="1040" height="688" alt="Draft Diff compares 39.90 with 34.90 and previews the UPDATE for product 1." hidden>
